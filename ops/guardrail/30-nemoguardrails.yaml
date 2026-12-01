@@ -1,8 +1,8 @@
 # NeMo Guardrails 서버 (Ops팀 관리). operator 가 같은 이름의 Deployment / Service / Route 를 만든다
-# - NeMo 호출 인증은 끈다 (security.opendatahub.io/enable-auth 를 두지 않는다). 호출자는 토큰 없이 부른다
-#   Service 는 80(HTTP), Route 는 edge (테스트 클러스터 관찰)
-#   켜려면 metadata.annotations 에 security.opendatahub.io/enable-auth: 'true' 를 넣고, 호출자 SA 에 kbl-guardrail view 를 준다
-#   (Enabling AI safety with Guardrails §1.2.1. kube-rbac-proxy 가 붙고 Service 443, Route reencrypt 로 바뀐다)
+# - 인증: security.opendatahub.io/enable-auth: 'true' → NeMo 앞에 kube-rbac-proxy 가 붙는다.
+#   NeMo 네임스페이스 서비스에 view 권한이 있는 토큰만 받는다 (Enabling AI safety with Guardrails §1.2.1)
+#   호출자 권한: 에이전트 공통 SA ocp-app-sa 에 kbl-guardrail view (ops/agent/kai-agent.yaml (5)). 에이전트 파드는 이 SA 로 실행하면 된다
+#   Service 는 443 → 8443 (service CA 인증서), Route 는 reencrypt (테스트 클러스터 관찰)
 # - 규칙: nemoConfigs[].configMaps 의 ConfigMap 은 AI팀 폴더 ai/guardrail/ 이 kustomize 로 만든다 (Argo 앱 kbl-ai-guardrail)
 #   모델마다 config 하나: 프록시형에서 NeMo 는 요청의 model 이름을 config 의 base_url 로 보내므로(테스트 클러스터 관찰),
 #   predictor 주소가 다른 Raw 모델은 config 를 나눈다. 규칙은 같고(ai/guardrail/rules/pii) 모델 주소만 다르다
@@ -17,6 +17,8 @@ kind: NemoGuardrails
 metadata:
   name: kbl-nemo-guardrails
   namespace: kbl-guardrail
+  annotations:
+    security.opendatahub.io/enable-auth: 'true'
 spec:
   replicas: 1
   nemoConfigs:

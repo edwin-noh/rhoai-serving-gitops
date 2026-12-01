@@ -8,6 +8,7 @@
 | 네트워크 | Namespace 라벨 `kblife.co.kr/model-consumer: "true"` | `kbl-models` 의 8443(kube-rbac-proxy)로 접속 가능 (`../kbl-models/36-netpol-ingress.yaml`) |
 | 신원 | 에이전트 앱 ServiceAccount (에이전트 ns, **에이전트팀이 생성**, 예: `ocp-app-sa`) | 에이전트 파드가 이 SA 로 실행, 토큰을 Bearer 로 전송. 이 리포는 SA 를 만들지 않고 바인딩만 한다 |
 | 권한 | RoleBinding (ns `kbl-models`) → Role `model-caller`, subject = 그 SA 하나 | `kbl-models` 의 **모든** ISVC 호출 가능 (`../kbl-models/50-model-callers.yaml`). 다른 SA(워크벤치 등)는 호출 불가 |
+| 가드레일 | RoleBinding `guardrail-caller-<ns>` (ns `kbl-guardrail`) → ClusterRole `view`, subject = 그 SA | NeMo Guardrails(`enable-auth`) 호출 가능 ([../guardrail/README.md](../guardrail/README.md)) |
 
 모델을 추가할 때는 할 일이 없다. 호출자를 추가할 때만 파일을 하나 추가한다.
 MaaS(llm-d) 모델은 Kubernetes RBAC 를 쓰지 않는다 — `../maas-policy/` 의 Subscription/AuthPolicy 에 사용자 그룹을 넣는다.
@@ -45,6 +46,7 @@ AI 개발자·AI admin 은 프로젝트를 만들 수 없고(`../platform/rbac-s
 - 파일을 지우고 커밋한다. 앱이 `prune: false` 라 리소스는 남으므로 **직접 지운다**:
   ```bash
   oc delete rolebinding caller-<에이전트 ns> -n kbl-models
+  oc delete rolebinding guardrail-caller-<에이전트 ns> -n kbl-guardrail
   oc label namespace <에이전트 ns> kblife.co.kr/model-consumer-
   ```
   (Namespace 는 `Delete=false` 라 Argo 가 지우지 않는다. SA 는 에이전트팀과 협의해 삭제)

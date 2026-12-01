@@ -31,7 +31,7 @@ kbl-models/                        모델 네임스페이스 (Argo CD: kbl-ops-k
 guardrail/                         NeMo Guardrails (Argo CD: kbl-ops-guardrail) — 규칙 ConfigMap(모델별 nemo-pii-<모델>)은 ai/guardrail (kbl-ai-guardrail)
   00-namespace.yaml                kbl-guardrail (model-consumer 라벨: NeMo → kbl-models 8443)
   10-serviceaccount.yaml           nemo-guardrails-sa + 토큰 Secret (NeMo → 모델)
-  30-nemoguardrails.yaml           NemoGuardrails CR (호출 인증 끔, 모델별 config pii-<모델>, env MAIN_MODEL_API_KEY)
+  30-nemoguardrails.yaml           NemoGuardrails CR (enable-auth, 모델별 config pii-<모델>, env MAIN_MODEL_API_KEY)
 gitops/
   appprojects.yaml                 AppProject kbl-ops, kbl-ai (직접 oc apply)
   root-application.yaml            app-of-apps 루트 kbl-root (직접 oc apply)
@@ -141,7 +141,7 @@ skopeo copy --all docker://registry.redhat.io/rhaiis/vllm-cuda-rhel9@sha256:<dig
 NeMo 서버·인증은 `guardrail/`(Ops), 규칙 ConfigMap 은 `../ai/guardrail/`(AI팀, PR 리뷰). 인증 구조·확인·토큰 교체: [guardrail/README.md](guardrail/README.md)
 
 - 모델 추가·새 config(config_id) 요청: AI팀 ConfigMap 이 머지된 뒤 `guardrail/30-nemoguardrails.yaml` 의 `nemoConfigs` 에 추가
-- NeMo 호출 인증은 꺼져 있어 에이전트별 등록이 필요 없다 (모델 인증은 켜져 있음)
+- 에이전트의 가드레일 호출 권한: `agent/<ns>.yaml` 에 `kbl-guardrail` view RoleBinding (예: `agent/kai-agent.yaml` (5), 에이전트 공통 SA `ocp-app-sa`)
 - AI팀 규칙 PR 리뷰: ConfigMap 이름·네임스페이스를 확인한다 ([../ai/guardrail/README.md](../ai/guardrail/README.md#규칙))
 
 ### GPU quota

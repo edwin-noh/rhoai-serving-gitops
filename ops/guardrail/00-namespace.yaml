@@ -1,7 +1,7 @@
 # NeMo Guardrails 네임스페이스 (Ops팀 관리)
 # - NeMo 서버(CR, NeMo 전용 SA·토큰)는 이 폴더(ops/guardrail), 규칙 ConfigMap 은 AI팀 폴더(ai/guardrail)에서 만든다
-# - NeMo 인증(enable-auth)은 끈다. NetworkPolicy 도 두지 않는다 → 클러스터 안 어디서나, Route 로 클러스터 밖에서도 토큰 없이 호출할 수 있다
-#   (모델 인증은 켜져 있다. NeMo 가 모델을 부를 때만 NeMo 전용 SA 토큰을 쓴다)
+# - NetworkPolicy 는 두지 않는다. 호출 제한은 NeMo 의 토큰 인증(enable-auth)으로 한다. Route 도 허용(operator 기본)
+#   호출 권한은 에이전트 공통 SA ocp-app-sa 에만 준다 (ops/agent/kai-agent.yaml (5))
 apiVersion: v1
 kind: Namespace
 metadata:

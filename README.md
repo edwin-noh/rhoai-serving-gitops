@@ -61,7 +61,7 @@ rhoai-serving-gitops/
 │   ├── platform/               클러스터 범위: Group(사용자), RBAC(cluster-admin·AI 모니터링·워크벤치 롤, 프로젝트 생성 제한), HardwareProfile
 │   ├── kbl-models/             Raw 네임스페이스: NetworkPolicy 3개, RBAC(AI 개발자 view), ServingRuntime, 호출 Role
 │   ├── agent/                  에이전트 네임스페이스 등록(호출 권한 + 워크벤치) — 네임스페이스 하나 = 파일 하나
-│   ├── guardrail/              NeMo Guardrails(호출 인증 끔): 네임스페이스, NeMo → 모델 SA·토큰, NemoGuardrails CR
+│   ├── guardrail/              NeMo Guardrails(인증 켜짐): 네임스페이스, NeMo → 모델 SA·토큰, NemoGuardrails CR
 │   ├── kbl-maas/               MaaS 네임스페이스: 격리, RBAC, vLLM 런타임(LLMInferenceServiceConfig), MaaS 게시(MaaSModelRef)
 │   ├── maas-policy/            MaaS 인가(MaaSAuthPolicy)·토큰 한도(MaaSSubscription), 테넌트 설정(MaasTenantConfig, 비활성)
 │   ├── mig/                    GPU MIG 구성 (비활성, 구조만)
