@@ -50,11 +50,11 @@ ai/guardrail/
 ## 반영과 확인
 1. 로컬에서 `oc kustomize ai/guardrail` 로 생성 결과를 확인하고 PR 을 올린다. 리뷰를 받아 머지하면 `kbl-ai-guardrail` 이 동기화한다.
 2. ConfigMap 이 바뀌면 operator 가 NeMo 파드를 다시 띄운다. 그동안 호출이 잠시 실패할 수 있다.
-3. 확인 (NeMo 는 토큰 인증이다. `ocp-app-sa` 로 실행되는 에이전트 파드에서, 또는 Ops 에 요청):
+3. 확인 (NeMo 는 토큰 인증이다. `ocp-app-sa` 장기 토큰이 env `TOKEN` 으로 들어 있는 에이전트 파드에서, 또는 Ops 에 요청):
    ```bash
    SA=/var/run/secrets/kubernetes.io/serviceaccount
    curl -s https://kbl-nemo-guardrails.kbl-guardrail.svc/v1/guardrail/checks --cacert $SA/service-ca.crt \
-     -H "Authorization: Bearer $(cat $SA/token)" -H 'Content-Type: application/json' \
+     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
      -d '{"model":"qwen3-4b-instruct","guardrails":{"config_id":"pii-qwen3-4b-instruct"},"messages":[{"role":"user","content":"주민번호 900101-1234567"}]}' | jq .status
    # "blocked"
    ```

@@ -1,7 +1,8 @@
 # NeMo Guardrails (인증 켜짐)
 
 네임스페이스 `kbl-guardrail` 에 NeMo Guardrails 를 토큰 인증(`enable-auth`)으로 띄운다.
-**에이전트는 공통 SA `ocp-app-sa` 로 실행하기만 하면 NeMo 를 부를 수 있다** (권한은 `ops/agent/kai-agent.yaml` (5)).
+**에이전트는 공통 SA `ocp-app-sa` 의 장기 토큰(env `TOKEN`)으로 NeMo 를 부른다** (권한 `ops/agent/kai-agent.yaml` (5), 토큰 Secret (6)).
+모델 호출과 같은 토큰이다. 설계와 Python 샘플: [../../에이전트_모델호출_인증.md](../../에이전트_모델호출_인증.md)
 모델(`kbl-models`)도 토큰 인증이므로, NeMo 가 모델을 부를 때(프록시형·LLM rail)는 NeMo 전용 SA 토큰을 쓴다.
 
 | 폴더 / Argo 앱 | 담당 | 리소스 |
@@ -9,7 +10,7 @@
 | `ops/guardrail/` → `kbl-ops-guardrail` (wave 1) | Ops | Namespace(`model-consumer` 라벨), NeMo 전용 SA `nemo-guardrails-sa`·토큰 Secret, `NemoGuardrails` CR |
 | `ai/guardrail/` → `kbl-ai-guardrail` (wave 2) | AI팀 | 모델별 규칙 ConfigMap `nemo-pii-<모델>` (kustomize, 규칙은 공용) — [규칙](../../ai/guardrail/README.md) |
 | `ops/agent/kbl-guardrail.yaml` → `kbl-ops-agent` | Ops | NeMo SA → `kbl-models` Role `model-caller` |
-| `ops/agent/kai-agent.yaml` (5) → `kbl-ops-agent` | Ops | 에이전트 공통 SA `ocp-app-sa` → `kbl-guardrail` ClusterRole `view` |
+| `ops/agent/kai-agent.yaml` (5)·(6) → `kbl-ops-agent` | Ops | 에이전트 공통 SA `ocp-app-sa` → `kbl-guardrail` ClusterRole `view`, 장기 토큰 Secret `ocp-app-sa-token` |
 
 ## 모델별 config
 
@@ -34,8 +35,8 @@
 
 | 경로 | 토큰 | 권한 | 정의 |
 |---|---|---|---|
-| 에이전트 → NeMo | `ocp-app-sa` (파드에 마운트) | `kbl-guardrail` 서비스 `view` (Enabling AI safety with Guardrails §1.2.1) | `ops/agent/kai-agent.yaml` (5) |
-| 에이전트 → 모델 (체크형) | `ocp-app-sa` | `kbl-models` `inferenceservices` `get` | `ops/agent/kai-agent.yaml` (2) |
+| 에이전트 → NeMo | `ocp-app-sa` 장기 토큰 (Secret `ocp-app-sa-token` → env `TOKEN`) | `kbl-guardrail` 서비스 `view` (Enabling AI safety with Guardrails §1.2.1) | `ops/agent/kai-agent.yaml` (5)·(6) |
+| 에이전트 → 모델 (체크형) | 같은 `ocp-app-sa` 장기 토큰 (env `TOKEN`) | `kbl-models` `inferenceservices` `get` | `ops/agent/kai-agent.yaml` (2)·(6) |
 | NeMo → 모델 (프록시형·LLM rail) | `nemo-guardrails-sa-token` → CR `env MAIN_MODEL_API_KEY` → 규칙 `api_key_env_var` | `kbl-models` `inferenceservices` `get` | `10-serviceaccount.yaml`, `30-nemoguardrails.yaml`, `../agent/kbl-guardrail.yaml` |
 
 - NeMo 의 kube-rbac-proxy 는 `get services`(resourceName `<CR이름>-service`)를 SubjectAccessReview 로 검사한다 (테스트 클러스터 관찰). 문서대로 `view` 를 준다.
@@ -43,8 +44,10 @@
   NeMo → 모델은 Namespace 라벨 `kblife.co.kr/model-consumer` 로 `kbl-models` 8443 이 열린다.
 
 ## 에이전트가 할 일
-1. 파드를 `serviceAccountName: ocp-app-sa` 로 실행한다 (토큰 자동 마운트를 끄지 않는다).
-2. 호출할 때마다 `/var/run/secrets/kubernetes.io/serviceaccount/token` 을 읽어 `Authorization: Bearer <토큰>` 으로 보낸다 (토큰은 주기적으로 바뀐다).
+1. 파드를 `serviceAccountName: ocp-app-sa` 로 실행하고, 장기 토큰을 env 로 넣는다:
+   `env: [{name: TOKEN, valueFrom: {secretKeyRef: {name: ocp-app-sa-token, key: token}}}]`
+2. 요청마다 `Authorization: Bearer $TOKEN` 을 보낸다. 장기 토큰이라 다시 읽을 필요가 없다 (교체하면 파드 재시작).
+   SA 토큰 자동 마운트는 끄지 않는다: 아래 3의 `service-ca.crt` 와 MLflow 가 마운트 경로를 쓴다.
 3. 주소는 `https://kbl-nemo-guardrails.kbl-guardrail.svc` 이고 `…/serviceaccount/service-ca.crt` 로 TLS 를 검증한다.
 4. 프록시형은 `model` 과 `config_id`(`pii-<모델>`)를 짝지어 보낸다. 차단 판별은 `guardrails.output_data` 로 한다.
 
@@ -64,7 +67,7 @@ oc auth can-i get services/kbl-nemo-guardrails-service -n kbl-guardrail --as=sys
 oc auth can-i get inferenceservices/qwen3-1-7b -n kbl-models --as=system:serviceaccount:kbl-guardrail:nemo-guardrails-sa  # yes
 
 GR=https://$(oc get route kbl-nemo-guardrails -n kbl-guardrail -o jsonpath='{.status.ingress[0].host}')
-TOKEN=$(oc create token ocp-app-sa -n kai-agent --duration=10m)
+TOKEN=$(oc create token ocp-app-sa -n kai-agent --duration=10m)   # Ops 확인용 단기 토큰. 에이전트는 장기 토큰 Secret 을 쓴다
 curl -sk -o /dev/null -w '%{http_code}\n' $GR/v1/guardrail/checks -H 'Content-Type: application/json' -d '{}'    # 401 (토큰 없음)
 curl -sk $GR/v1/guardrail/checks -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"model":"qwen3-1-7b","messages":[{"role":"user","content":"주민번호 900101-1234567"}]}' | jq .status        # "blocked"

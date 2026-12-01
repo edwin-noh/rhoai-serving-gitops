@@ -68,6 +68,9 @@ spec:
             - name: TOKEN
               valueFrom:
                 secretKeyRef: {name: ocp-app-sa-token, key: token}
+            # NeMo Guardrails (kbl-guardrail, 토큰 인증). 같은 TOKEN 으로 호출한다
+            - name: GUARD_URL
+              value: https://kbl-nemo-guardrails.kbl-guardrail.svc
             - name: MAAS_URL
               value: https://maas.apps.rhoai-35.edwin.home/v1        # 사이트 값
             - name: MAAS_MODEL
@@ -82,6 +85,10 @@ spec:
               CA=/etc/service-ca/service-ca.crt     # ISVC 프록시 인증서는 OpenShift service CA 가 서명
               echo "== ISVC (장기 토큰 env TOKEN)"
               curl -s --cacert $CA -H "Authorization: Bearer $TOKEN" "$ISVC_URL/models" -w '\nHTTP %{http_code}\n'
+              echo "== 가드레일 체크형 (같은 TOKEN)"
+              curl -s --cacert /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt -H "Authorization: Bearer $TOKEN" \
+                -H 'Content-Type: application/json' -d '{"model":"qwen3-1-7b","guardrails":{"config_id":"pii-qwen3-1-7b"},"messages":[{"role":"user","content":"주민번호 900101-1234567"}]}' \
+                "$GUARD_URL/v1/guardrail/checks" -w '\nHTTP %{http_code}\n'
               echo "== MaaS (API 키)"
               # maas.<도메인> 은 router 인증서. 사내 CA 면 그 CA 를 지정한다 (-k 는 예시용)
               curl -sk -H "Authorization: Bearer $MAAS_API_KEY" -H 'Content-Type: application/json' \

@@ -98,7 +98,7 @@ subjects:
 # (5) 가드레일 호출: 에이전트 공통 SA ocp-app-sa → NeMo Guardrails(kbl-guardrail, ops/guardrail/, enable-auth)
 # - NeMo 는 NeMo 네임스페이스 서비스에 view 권한이 있는 토큰만 받는다 (Enabling AI safety with Guardrails §1.2.1)
 #   kube-rbac-proxy 는 get services(resourceName <CR이름>-service)를 SubjectAccessReview 로 검사한다
-# - 에이전트 파드를 serviceAccountName: ocp-app-sa 로 실행하고, 마운트된 토큰을 Bearer 로 보내면 된다
+# - 에이전트는 (6)의 ocp-app-sa 장기 토큰(env TOKEN)을 Bearer 로 보낸다. 모델 호출과 같은 토큰이다
 # - view 로 규칙 ConfigMap·파드를 읽을 수 있지만 Secret(NeMo 의 모델 토큰)은 읽을 수 없다
 # - 체크형에서 모델을 직접 부를 때는 (2) caller-kai-agent 권한을 쓴다
 apiVersion: rbac.authorization.k8s.io/v1
