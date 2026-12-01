@@ -1,6 +1,7 @@
 # 모델 호출자 등록: 에이전트 네임스페이스 kai-agent (호출자 하나 = 파일 하나, Ops팀 관리)
 # 이 파일 하나로 (1) 네트워크 허용 (2) ISVC 토큰 호출 권한 (3) AI 개발자 워크벤치 (4) MLflow 기록 이 함께 열린다. MaaS 모델은 MaaSSubscription/AuthPolicy 로 별도 관리
-# 호출 신원: 에이전트 앱 SA ocp-app-sa (에이전트팀이 kai-agent 에 만든다. 이 리포는 바인딩만 한다)
+# 호출 신원: 에이전트 공통 SA ocp-app-sa (에이전트팀이 kai-agent 에 만든다. 이 리포는 바인딩과 장기 토큰 Secret(6)만 둔다)
+# 설계 기록: ../../에이전트_모델호출_인증.md
 
 # (1) 네트워크: kbl-models 의 ingress NetworkPolicy(36)가 이 라벨이 있는 네임스페이스만 8443 으로 받는다
 #     네임스페이스 자체는 에이전트팀 소유 → 라벨만 Server-Side Apply 로 소유하고, Argo CD 가 지우지 않게 한다
@@ -16,7 +17,7 @@ metadata:
     opendatahub.io/dashboard: "true"
 ---
 # (2) 권한: kbl-models 의 공용 Role model-caller (ops/kbl-models/50-model-callers.yaml)
-# - 에이전트 앱 SA ocp-app-sa 만 호출할 수 있다. 에이전트 파드는 이 SA 로 실행하고, 마운트된 SA 토큰을 Bearer 로 보낸다
+# - 에이전트 앱 SA ocp-app-sa 만 호출할 수 있다. 에이전트는 (6)의 장기 토큰을 env TOKEN 으로 받아 Bearer 로 보낸다
 # - 워크벤치 등 그 밖의 SA 는 Raw 모델을 직접 부를 수 없다 (MaaS 모델은 개인 API 키로)
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -113,3 +114,20 @@ subjects:
   - kind: ServiceAccount
     name: ocp-app-sa
     namespace: kai-agent
+---
+# (6) 장기 토큰: ocp-app-sa 의 SA 토큰 Secret. 에이전트 컨테이너에 env TOKEN 으로 넣는다
+#     env: [{name: TOKEN, valueFrom: {secretKeyRef: {name: ocp-app-sa-token, key: token}}}]  (예시: examples/agent-client.yaml)
+# - projected 토큰(만료·자동 교체)을 다시 읽는 코드가 필요 없다. (2) 모델 호출, (5) 가드레일 호출에 같은 토큰을 쓴다
+# - 값은 토큰 컨트롤러가 채운다 (Git 에 비밀값 없음). ocp-app-sa 가 먼저 있어야 한다: SA 가 없으면 컨트롤러가 이 Secret 을 지우고
+#   Argo selfHeal 이 다시 만드는 반복이 생긴다
+# - 만료되지 않는다. 교체: oc delete secret ocp-app-sa-token -n kai-agent → Argo 가 다시 만들고 새 토큰이 채워진다 (에이전트 파드 재시작 필요)
+#   회수: (2)·(5) RoleBinding 에서 ocp-app-sa 를 빼면 즉시 403
+# - 주의: kai-agent 의 kbl-ai-workbench 롤(AI 개발자·AI admin)은 Secret 을 읽을 수 있어 이 토큰도 읽힌다
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ocp-app-sa-token
+  namespace: kai-agent
+  annotations:
+    kubernetes.io/service-account.name: ocp-app-sa
+type: kubernetes.io/service-account-token

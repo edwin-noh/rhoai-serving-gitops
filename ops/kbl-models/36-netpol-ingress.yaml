@@ -1,5 +1,7 @@
 # 모델 파드로 들어올 수 있는 것
 # - 8443(토큰 인증 프록시) ← 같은 네임스페이스(playground 등) + Ops 가 허용한 네임스페이스(라벨 kblife.co.kr/model-consumer=true)
+#   + router(외부 Route, ops/kbl-models/routes/). router 는 hostNetwork 라 namespace 라벨 policy-group=ingress 로 잡힌다.
+#   Route 를 둔 모델만 외부에서 닿고, 그때도 토큰이 있어야 한다
 #   토큰 검증·권한(Role model-caller)은 프록시가 한다 → 토큰 없이는 어디서도 호출 불가
 # - 8080(vLLM 직결)·9464(OGX) 등 메트릭 포트 ← 모니터링 네임스페이스만 (아래 allow-monitoring-ingress).
 #   같은 네임스페이스·에이전트 네임스페이스에는 열지 않는다 (토큰 우회 방지)
@@ -22,6 +24,10 @@ spec:
         - namespaceSelector:
             matchLabels:
               kblife.co.kr/model-consumer: "true"
+        # 외부 Route (router). 설계: 에이전트_모델호출_인증.md
+        - namespaceSelector:
+            matchLabels:
+              network.openshift.io/policy-group: ingress
       ports:
         - {protocol: TCP, port: 8443}
     # [대안: 포트·파드 단위] 모니터링 네임스페이스 전체(allow-monitoring-ingress) 대신 메트릭 수집기·포트만 열려면

@@ -1,5 +1,7 @@
 # 에이전트팀용 예시 (Argo CD 가 동기화하지 않는다). 에이전트 네임스페이스(예: kai-agent)에 적용한다
-# 전제: 에이전트팀이 SA ocp-app-sa 를 만들고, Ops 가 ops/agent/<ns>.yaml 로 등록 (네트워크 라벨 + ocp-app-sa 의 kbl-models RoleBinding)
+# 전제: 에이전트팀이 SA ocp-app-sa 를 만들고, Ops 가 ops/agent/<ns>.yaml 로 등록
+#       (네트워크 라벨 + ocp-app-sa 의 kbl-models RoleBinding + 장기 토큰 Secret ocp-app-sa-token)
+# 설계: 에이전트_모델호출_인증.md
 #   oc apply -n kai-agent -f examples/agent-client.yaml
 ---
 # (선택) 에이전트 네임스페이스에 egress default-deny 가 있을 때만 필요
@@ -52,14 +54,20 @@ spec:
         app: agent
     spec:
       restartPolicy: Never
-      # Ops 가 등록한 호출 신원. 토큰이 /var/run/secrets/kubernetes.io/serviceaccount/token 에 마운트된다
+      # 에이전트 공통 SA. Raw 모델·가드레일 호출에는 아래 env TOKEN(장기 토큰)을 쓴다
+      # - SA 토큰 마운트는 끄지 않는다: MLflow(MLFLOW_TRACKING_AUTH=kubernetes-namespaced)는 마운트된 토큰을 쓴다 (ops/agent/mlflow.md).
+      #   MLflow 를 쓰지 않으면 automountServiceAccountToken: false 로 꺼도 된다
       serviceAccountName: ocp-app-sa
       containers:
         - name: client
           image: registry.access.redhat.com/ubi9/ubi-minimal
           env:
             - name: ISVC_URL
-              value: https://qwen3-4b-instruct-predictor.kbl-models.svc:8443/v1
+              value: https://qwen3-1-7b-predictor.kbl-models.svc:8443/v1
+            # Raw 모델 호출용 장기 토큰 (ops/agent/<ns>.yaml 의 Secret ocp-app-sa-token). 만료되지 않아 다시 읽을 필요가 없다
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef: {name: ocp-app-sa-token, key: token}
             - name: MAAS_URL
               value: https://maas.apps.rhoai-35.edwin.home/v1        # 사이트 값
             - name: MAAS_MODEL
@@ -71,9 +79,8 @@ spec:
             - sh
             - -c
             - |
-              TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
               CA=/etc/service-ca/service-ca.crt     # ISVC 프록시 인증서는 OpenShift service CA 가 서명
-              echo "== ISVC (SA 토큰)"
+              echo "== ISVC (장기 토큰 env TOKEN)"
               curl -s --cacert $CA -H "Authorization: Bearer $TOKEN" "$ISVC_URL/models" -w '\nHTTP %{http_code}\n'
               echo "== MaaS (API 키)"
               # maas.<도메인> 은 router 인증서. 사내 CA 면 그 CA 를 지정한다 (-k 는 예시용)
