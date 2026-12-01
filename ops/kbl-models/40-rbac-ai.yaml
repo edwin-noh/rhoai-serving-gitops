@@ -4,6 +4,8 @@
 #   NetworkPolicy/Secret/ServiceAccount 도 바꿀 수 있다
 # - AI admin(kbl-ai-admins)도 subject 에 함께 넣는다. OpenShift Group 은 중첩이 안 되므로 developers 권한을 주는 곳마다 admins 를 같이 둔다
 # - Argo CD 에서는 AppProject kbl-ai(ops/gitops/appprojects.yaml)의 role 로 앱 조회/Sync 만 할 수 있다
+# - 주의: view 에 InferenceService get 이 들어 있으면 개인 OpenShift 토큰도 kube-rbac-proxy 인가(ISVC get)를 통과한다.
+#   출발지는 NetworkPolicy(36)로 kbl-models·등록된 에이전트 ns 로 제한된다. 에이전트 앱 호출 신원은 ocp-app-sa
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:

@@ -1,0 +1,33 @@
+# 가드레일 규칙 → 모델별 ConfigMap (AI팀 관리, Argo 앱 kbl-ai-guardrail)
+# - 규칙(rules/pii/)은 한 벌을 모든 모델이 공유하고, 모델 주소(models/<모델>.yaml)만 모델마다 다르다
+# - 프록시형에서 NeMo 는 요청의 model 이름을 config 의 base_url 로 보낸다 → Raw 모델은 predictor 주소가 달라 모델마다 config 가 필요하다
+# - operator 는 config 하나에 ConfigMap 하나만 받으므로 규칙·모델 파일을 ConfigMap 하나에 합친다 (NeMo 가 디렉터리의 yaml 을 병합)
+# - ConfigMap 이름 nemo-pii-<모델> = CR(ops/guardrail/30-nemoguardrails.yaml) 의 nemoConfigs[].configMaps. 모델 추가 시 Ops 에 CR 등록을 요청한다
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# 생성되는 모든 ConfigMap 의 네임스페이스를 고정한다 (다른 네임스페이스에 만들지 않는다)
+namespace: kbl-guardrail
+
+generatorOptions:
+  disableNameSuffixHash: true      # CR 이 이름으로 참조한다
+  labels:
+    app.kubernetes.io/part-of: kbl-nemo-guardrails
+
+configMapGenerator:
+  - name: nemo-pii-qwen3-1-7b
+    files:
+      - config.yaml=rules/pii/config.yaml
+      - rails.co=rules/pii/rails.co
+      - models.yaml=models/qwen3-1-7b.yaml
+  - name: nemo-pii-qwen3-4b-instruct
+    files:
+      - config.yaml=rules/pii/config.yaml
+      - rails.co=rules/pii/rails.co
+      - models.yaml=models/qwen3-4b-instruct.yaml
+  # 모델 추가: models/<모델>.yaml 을 만들고 아래 주석을 풀어 이름을 바꾼다 → Ops 에 CR nemoConfigs 등록 요청
+  # - name: nemo-pii-<모델>
+  #   files:
+  #     - config.yaml=rules/pii/config.yaml
+  #     - rails.co=rules/pii/rails.co
+  #     - models.yaml=models/<모델>.yaml

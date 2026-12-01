@@ -1,11 +1,10 @@
 # RHOAI 사용자 관리 = 이 파일의 Group 멤버십 (ai-ops 관리).
 # 역할 3단 구분:
-# - kbl-ai-developers: 에이전트 개발자. RHOAI 프로젝트(kbl-models, kbl-maas, kai-agent, kbl-eval) view,
-#                      지정 프로젝트(ops/agent/, 예: kai-agent)에서 워크벤치, MaaS 구독(API 키), Argo CD kbl-ai 앱 조회.
+# - kbl-ai-developers: 에이전트 개발자. kai-agent·kbl-models·kbl-maas view + OpenShift 콘솔 모니터링(rbac-ai-monitoring.yaml),
+#                      kai-agent 에서 워크벤치(ops/agent/kai-agent.yaml), MaaS 구독(API 키), Argo CD kbl-ai 앱 조회.
 #                      프로젝트 생성 불가 (rbac-self-provisioner.yaml)
 # - kbl-ai-admins:     AI admin. developers 권한 전부(developers 를 주는 바인딩·MaaS 정책마다 subject 로 함께 넣는다)
-#                      + Argo CD kbl-ai 앱 Sync + kbl-models 의 Gen AI playground (ops/kbl-models/42-rbac-ai-admin.yaml) + 프로젝트 생성(만든 프로젝트의 admin).
-#                      클러스터 전체 view 는 없다
+#                      + Argo CD kbl-ai 앱 Sync. 프로젝트 생성·Gen AI playground 는 없다
 # - kbl-ai-ops:        클러스터 어드민. cluster-admin (rbac-ops.yaml), ops/ 폴더와 Argo CD kbl-ops 앱 관리
 # - 대시보드 접근: RHOAI Auth CR(openshift-cluster-gitops 리포)의 adminGroups 에 kbl-ai-ops,
 #   allowedGroups 에 kbl-ai-developers, kbl-ai-admins 를 둔다
@@ -26,7 +25,7 @@ users:
   - ai
   - ai-admin
 ---
-# AI admin: developers 권한 + kbl-models 의 Gen AI playground (ops/kbl-models/42-rbac-ai-admin.yaml) + 프로젝트 생성
+# AI admin: developers 권한 + Argo CD kbl-ai 앱 Sync (ops/gitops/appprojects.yaml)
 apiVersion: user.openshift.io/v1
 kind: Group
 metadata:

@@ -1,0 +1,41 @@
+# AI 개발자·AI admin(kbl-ai-developers, kbl-ai-admins): OpenShift 콘솔 모니터링 화면 (클러스터 범위)
+# - 리소스 조회는 네임스페이스 view 3곳뿐이다: kai-agent(ops/agent/kai-agent.yaml), kbl-models(ops/kbl-models/40-rbac-ai.yaml),
+#   kbl-maas(ops/kbl-maas/40-rbac.yaml). 메트릭·대시보드·알림은 아래 바인딩으로 모든 네임스페이스 범위로 본다
+# - 쓰기 권한은 kai-agent 의 워크벤치(ClusterRole kbl-ai-workbench)뿐이다
+# - OpenShift Group 은 중첩이 안 되므로 두 그룹을 subject 로 함께 넣는다
+# - RHOAI 대시보드의 관리자 전용 탭(LLM Traffic/Performance/Utilization, Usage, Cluster)은 RBAC 로 열리지 않는다
+#   (RHOAI Auth CR adminGroups 대상). 여기서는 OpenShift 콘솔 Observe 와 RHOAI 의 권한 범위 화면만 연다
+
+# OpenShift 콘솔 Observe(Metrics, Dashboards, Alerts)를 모든 네임스페이스 범위로 조회 (플랫폼·사용자 워크로드 메트릭)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kbl-ai-cluster-monitoring-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-monitoring-view
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: kbl-ai-developers
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: kbl-ai-admins
+---
+# PrometheusRule(알림 규칙) 조회. RHOAI 3.5 Monitoring your AI systems 5.3 이 메트릭 화면 전제로 요구하는 롤
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kbl-ai-monitoring-rules-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: monitoring-rules-view
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: kbl-ai-developers
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: kbl-ai-admins

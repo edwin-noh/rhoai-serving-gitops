@@ -1,0 +1,17 @@
+# NeMo Guardrails(kbl-guardrail)가 kbl-models 의 Raw 모델을 kube-rbac-proxy(8443) 경로로 호출한다 (프록시형, LLM 판정 rail)
+# - 네임스페이스 kbl-guardrail 과 kblife.co.kr/model-consumer 라벨(네트워크)은 ops/guardrail/00-namespace.yaml 에 있다. 여기서는 토큰 권한만 연다
+# - 호출 신원: NeMo 전용 SA nemo-guardrails-sa 하나 (ops/guardrail/10-serviceaccount.yaml). 토큰은 CR spec.env 로 NeMo 에 들어간다
+#   kbl-guardrail 의 다른 SA(default, operator 가 만든 kbl-nemo-guardrails-serviceaccount 등)는 호출할 수 없다
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: caller-kbl-guardrail
+  namespace: kbl-models
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: model-caller
+subjects:
+  - kind: ServiceAccount
+    name: nemo-guardrails-sa
+    namespace: kbl-guardrail

@@ -12,9 +12,10 @@ platform/                          클러스터 설정 (Argo CD: kbl-ops-platfor
   hardwareprofile-gpu.yaml         HardwareProfile gpu-1x
   hardwareprofile-gpu-2x.yaml      HardwareProfile gpu-2x (tensor parallel)
   registry-ca.yaml                 Nexus CA (ConfigMap + image.config additionalTrustedCA)
-  rbac-ai.yaml                     AI팀 HardwareProfile 조회 권한 (redhat-ods-applications), 워크벤치·playground ClusterRole
+  rbac-ai.yaml                     AI팀 HardwareProfile 조회 권한 (redhat-ods-applications), 워크벤치 ClusterRole
+  rbac-ai-monitoring.yaml          AI 개발자·AI admin cluster-monitoring-view + monitoring-rules-view (콘솔 Observe)
   rbac-ops.yaml                    ai-ops(kbl-ai-ops) cluster-admin
-  rbac-self-provisioner.yaml       프로젝트 생성은 kbl-ai-admins 만 (ai-ops 는 cluster-admin) (OpenShift 기본 self-provisioners 덮어씀)
+  rbac-self-provisioner.yaml       프로젝트 생성은 kbl-ai-ops 만 (OpenShift 기본 self-provisioners 덮어씀)
   mirror/imageset-config.yaml      oc-mirror 입력 파일 (동기화 대상 아님)
 kbl-models/                        모델 네임스페이스 (Argo CD: kbl-ops-kbl-models)
   00-namespace.yaml
@@ -24,10 +25,13 @@ kbl-models/                        모델 네임스페이스 (Argo CD: kbl-ops-k
   35-netpol-egress.yaml            DNS, 같은 ns, API 서버(머신 네트워크 CIDR:6443)
   36-netpol-ingress.yaml           모델 8443 ← 같은 ns + kblife.co.kr/model-consumer=true ns / 8080 ← 모니터링만
   40-rbac-ai.yaml                  AI 개발자 view (RoleBinding → ClusterRole view)
-  42-rbac-ai-admin.yaml            AI admin(kbl-ai-admins) playground (ClusterRole kbl-ai-playground)
   50-model-callers.yaml            Role model-caller, playground-caller SA·토큰
   network/allow-<ns>-<대상>.yaml   허용 대상별 NetworkPolicy, 접근 가능한 모델 목록 (AI팀 요청)
   runtimes/vllm-<등급>-<버전>.yaml
+guardrail/                         NeMo Guardrails (Argo CD: kbl-ops-guardrail) — 규칙 ConfigMap(모델별 nemo-pii-<모델>)은 ai/guardrail (kbl-ai-guardrail)
+  00-namespace.yaml                kbl-guardrail (model-consumer 라벨: NeMo → kbl-models 8443)
+  10-serviceaccount.yaml           nemo-guardrails-sa + 토큰 Secret (NeMo → 모델)
+  30-nemoguardrails.yaml           NemoGuardrails CR (호출 인증 끔, 모델별 config pii-<모델>, env MAIN_MODEL_API_KEY)
 gitops/
   appprojects.yaml                 AppProject kbl-ops, kbl-ai (직접 oc apply)
   root-application.yaml            app-of-apps 루트 kbl-root (직접 oc apply)
@@ -131,6 +135,14 @@ skopeo copy --all docker://registry.redhat.io/rhaiis/vllm-cuda-rhel9@sha256:<dig
 - ISVC 는 토큰 인증 필수 — 에이전트는 `https://<모델>-predictor.kbl-models.svc:8443` 에 SA 토큰으로 호출한다
 - 에이전트 네임스페이스에 egress 제한이 있다면 그쪽에서 `kbl-models` 의 **8443** 을 열어야 한다
 - MaaS 모델은 `maas-policy/` 의 Subscription/AuthPolicy 로 관리한다 (Kubernetes RBAC 아님)
+
+### 가드레일 (NeMo Guardrails)
+
+NeMo 서버·인증은 `guardrail/`(Ops), 규칙 ConfigMap 은 `../ai/guardrail/`(AI팀, PR 리뷰). 인증 구조·확인·토큰 교체: [guardrail/README.md](guardrail/README.md)
+
+- 모델 추가·새 config(config_id) 요청: AI팀 ConfigMap 이 머지된 뒤 `guardrail/30-nemoguardrails.yaml` 의 `nemoConfigs` 에 추가
+- NeMo 호출 인증은 꺼져 있어 에이전트별 등록이 필요 없다 (모델 인증은 켜져 있음)
+- AI팀 규칙 PR 리뷰: ConfigMap 이름·네임스페이스를 확인한다 ([../ai/guardrail/README.md](../ai/guardrail/README.md#규칙))
 
 ### GPU quota
 

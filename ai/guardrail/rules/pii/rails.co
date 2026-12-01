@@ -1,0 +1,3 @@
+# 차단 시 돌려줄 문구 (모든 모델 공용). 에이전트는 이 문구가 아니라 응답의 guardrails.output_data 로 차단 여부를 판별한다
+define bot refuse to respond
+  "죄송합니다. 개인정보 보호 정책에 따라 해당 요청에는 답변드릴 수 없습니다."

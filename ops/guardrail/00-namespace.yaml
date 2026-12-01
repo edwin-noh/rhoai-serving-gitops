@@ -1,0 +1,19 @@
+# NeMo Guardrails 네임스페이스 (Ops팀 관리)
+# - NeMo 서버(CR, NeMo 전용 SA·토큰)는 이 폴더(ops/guardrail), 규칙 ConfigMap 은 AI팀 폴더(ai/guardrail)에서 만든다
+# - NeMo 인증(enable-auth)은 끈다. NetworkPolicy 도 두지 않는다 → 클러스터 안 어디서나, Route 로 클러스터 밖에서도 토큰 없이 호출할 수 있다
+#   (모델 인증은 켜져 있다. NeMo 가 모델을 부를 때만 NeMo 전용 SA 토큰을 쓴다)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kbl-guardrail
+  annotations:
+    # 같은 Application 의 다른 리소스보다 먼저 만든다
+    argocd.argoproj.io/sync-wave: "-1"
+    # 실수로 지워지지 않게 (지우면 NeMo 와 규칙이 함께 사라진다)
+    argocd.argoproj.io/sync-options: Delete=false
+  labels:
+    # NeMo(프록시형·LLM rail)가 kbl-models 모델 8443 으로 나갈 수 있게 한다 (ops/kbl-models/36-netpol-ingress.yaml)
+    # 토큰 권한은 ops/agent/kbl-guardrail.yaml (nemo-guardrails-sa → model-caller)
+    kblife.co.kr/model-consumer: "true"
+    # OpenShift GitOps 기본 인스턴스가 이 네임스페이스의 리소스를 관리할 수 있게 한다
+    argocd.argoproj.io/managed-by: openshift-gitops

@@ -1,0 +1,22 @@
+# 개인정보(PII) 규칙 — 모든 모델 config(nemo-pii-<모델>)가 공유한다 (AI팀 관리)
+# 이 파일만 고치면 모든 모델의 가드레일에 적용된다. 모델 주소는 models/<모델>.yaml 에 따로 있다
+# (NeMo 가 config 디렉터리의 config.yaml + models.yaml 을 병합해 읽는다)
+
+# 원래 messages(system 포함)를 그대로 모델에 전달한다. false 면 NeMo 가 자체 프롬프트로 바꾸며 system 메시지를 뺀다
+passthrough: true
+
+rails:
+  config:
+    regex_detection:
+      input:
+        patterns: &pii
+          # 주민등록번호 / 외국인등록번호 (YYMMDD-[1-8]XXXXXX)
+          - '(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-8]\d{6}(?!\d)'
+        case_insensitive: true
+      output:
+        patterns: *pii
+        case_insensitive: true
+  input:
+    flows: [regex check input]       # user 메시지
+  output:
+    flows: [regex check output]      # assistant 메시지(모델 응답)

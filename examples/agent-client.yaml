@@ -1,5 +1,5 @@
 # 에이전트팀용 예시 (Argo CD 가 동기화하지 않는다). 에이전트 네임스페이스(예: kai-agent)에 적용한다
-# 전제: Ops 가 ops/agent/<ns>.yaml 로 등록 (네트워크 라벨 + SA agent + kbl-models RoleBinding)
+# 전제: 에이전트팀이 SA ocp-app-sa 를 만들고, Ops 가 ops/agent/<ns>.yaml 로 등록 (네트워크 라벨 + ocp-app-sa 의 kbl-models RoleBinding)
 #   oc apply -n kai-agent -f examples/agent-client.yaml
 ---
 # (선택) 에이전트 네임스페이스에 egress default-deny 가 있을 때만 필요
@@ -53,7 +53,7 @@ spec:
     spec:
       restartPolicy: Never
       # Ops 가 등록한 호출 신원. 토큰이 /var/run/secrets/kubernetes.io/serviceaccount/token 에 마운트된다
-      serviceAccountName: agent
+      serviceAccountName: ocp-app-sa
       containers:
         - name: client
           image: registry.access.redhat.com/ubi9/ubi-minimal

@@ -1,0 +1,10 @@
+# 프록시형(/v1/chat/completions)에서 NeMo 가 부를 모델: qwen3-1-7b (ai/raw/qwen3-1-7b.yaml)
+# - NeMo 는 요청의 model 이름을 이 base_url 로 보낸다. 에이전트는 config_id pii-qwen3-1-7b 과 model qwen3-1-7b 을 짝지어 부른다
+# - api_key_env_var: CR spec.env 이름(MAIN_MODEL_API_KEY)과 같아야 한다 (NeMo 전용 SA 토큰). Ops 와 협의 없이 바꾸지 않는다
+models:
+  - type: main
+    engine: openai
+    model: qwen3-1-7b
+    api_key_env_var: MAIN_MODEL_API_KEY
+    parameters:
+      base_url: https://qwen3-1-7b-predictor.kbl-models.svc.cluster.local:8443/v1

@@ -1,0 +1,21 @@
+# NeMo Guardrails (네임스페이스, NeMo 전용 SA·토큰, NemoGuardrails CR). 규칙 ConfigMap 은 kbl-ai-guardrail(23) 앱
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kbl-ops-guardrail
+  namespace: openshift-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: kbl-ops
+  source:
+    repoURL: https://github.com/edwin-noh/rhoai-serving-gitops.git
+    targetRevision: main
+    path: ops/guardrail
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kbl-guardrail
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false    # CR·Secret 삭제는 영향(호출 중단, 토큰 폐기)을 확인하고 직접 한다

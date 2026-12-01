@@ -54,12 +54,14 @@ rhoai-serving-gitops/
 ├── ai/                         AI팀 (문서: ai/README.md)
 │   ├── raw/                    KServe InferenceService (RawDeployment, 토큰 인증)  → ns kbl-models
 │   ├── maas/                   llm-d LLMInferenceService (MaaS 로 노출)          → ns kbl-maas
+│   ├── guardrail/              NeMo Guardrails 규칙 ConfigMap                     → ns kbl-guardrail
 │   └── CATALOG.md              에이전트 개발자용 Raw 모델 목록 (scripts/model-catalog.py 로 생성)
 ├── ops/                        운영팀 (문서: ops/README.md)
 │   ├── gitops/                 Argo CD AppProject · app-of-apps (apps/)
-│   ├── platform/               클러스터 범위: Group(사용자), RBAC(cluster-admin·view·워크벤치·playground 롤, 프로젝트 생성 제한), HardwareProfile
-│   ├── kbl-models/             Raw 네임스페이스: NetworkPolicy 3개, RBAC(AI 개발자 view·AI admin playground), ServingRuntime, 호출 Role
+│   ├── platform/               클러스터 범위: Group(사용자), RBAC(cluster-admin·AI 모니터링·워크벤치 롤, 프로젝트 생성 제한), HardwareProfile
+│   ├── kbl-models/             Raw 네임스페이스: NetworkPolicy 3개, RBAC(AI 개발자 view), ServingRuntime, 호출 Role
 │   ├── agent/                  에이전트 네임스페이스 등록(호출 권한 + 워크벤치) — 네임스페이스 하나 = 파일 하나
+│   ├── guardrail/              NeMo Guardrails(호출 인증 끔): 네임스페이스, NeMo → 모델 SA·토큰, NemoGuardrails CR
 │   ├── kbl-maas/               MaaS 네임스페이스: 격리, RBAC, vLLM 런타임(LLMInferenceServiceConfig), MaaS 게시(MaaSModelRef)
 │   ├── maas-policy/            MaaS 인가(MaaSAuthPolicy)·토큰 한도(MaaSSubscription), 테넌트 설정(MaasTenantConfig, 비활성)
 │   ├── mig/                    GPU MIG 구성 (비활성, 구조만)
@@ -78,8 +80,10 @@ rhoai-serving-gitops/
 | `kbl-ops-kbl-models` | 1 | kbl-ops | `ops/kbl-models` | 자동, selfHeal, prune 끔 | 활성 |
 | `kbl-ops-kbl-maas` | 1 | kbl-ops | `ops/kbl-maas` | 자동, selfHeal, prune 끔 | 활성 |
 | `kbl-ops-agent` | 1 | kbl-ops | `ops/agent` | 자동, selfHeal, prune 끔 | 활성 |
+| `kbl-ops-guardrail` | 1 | kbl-ops | `ops/guardrail` | 자동, selfHeal, prune 끔 | 활성 |
 | `kbl-ai-raw` | 2 | kbl-ai | `ai/raw` | 자동, selfHeal, **prune 켬** (파일 삭제 = 모델 내림) | 활성 |
 | `kbl-ai-maas` | 2 | kbl-ai | `ai/maas` | 자동, selfHeal, **prune 켬** | 활성 |
+| `kbl-ai-guardrail` | 2 | kbl-ai | `ai/guardrail` | 자동, selfHeal, prune 끔 (CR 이 참조하는 규칙을 지우면 NeMo 가 못 뜬다) | 활성 |
 | `kbl-ops-maas-policy` | 3 | kbl-ops | `ops/maas-policy` | 자동, selfHeal, prune 켬 | 활성 |
 
 AppProject(`ops/gitops/appprojects.yaml`)는 Argo 가 관리하지 않으므로 바꾸면 `oc apply -f` 로 직접 적용한다.
@@ -93,12 +97,14 @@ AppProject(`ops/gitops/appprojects.yaml`)는 Argo 가 관리하지 않으므로 
 | 그룹 | 역할 | 쿠버네티스 권한 | 그 밖의 권한 |
 |---|---|---|---|
 | `kbl-ai-ops` | 운영팀 (클러스터 어드민) | `cluster-admin` (`ops/platform/rbac-ops.yaml`). 변경은 Git → Argo CD | Argo CD `kbl-ops` 전체 + `kbl-ai` 조회/Sync, 대시보드 `adminGroups` |
-| `kbl-ai-admins` | AI admin | `kbl-ai-developers` 권한 전부 + kbl-models 의 Gen AI playground(ClusterRole `kbl-ai-playground`) + **프로젝트 생성 가능**(만든 프로젝트의 admin). 클러스터 전체 view 없음 | Argo CD `kbl-ai` 조회/Sync, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
-| `kbl-ai-developers` | AI 개발자 (에이전트 개발자) | RHOAI 프로젝트(`kbl-models`·`kbl-maas`·`kai-agent`·`kbl-eval`) `view`, **지정 프로젝트(`kai-agent`)에서 워크벤치**(ClusterRole `kbl-ai-workbench`), HardwareProfile 조회. **프로젝트 생성 불가** | Argo CD `kbl-ai` 조회, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
+| `kbl-ai-admins` | AI admin | `kbl-ai-developers` 와 같다. **프로젝트 생성·Gen AI playground 불가** | Argo CD `kbl-ai` 조회/**Sync**, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
+| `kbl-ai-developers` | AI 개발자 (에이전트 개발자) | **`kai-agent`·`kbl-models`·`kbl-maas` `view`** + OpenShift 콘솔 모니터링(`cluster-monitoring-view`, `monitoring-rules-view`, `ops/platform/rbac-ai-monitoring.yaml`), **`kai-agent` 에서 워크벤치**(ClusterRole `kbl-ai-workbench`), HardwareProfile 조회. **프로젝트 생성 불가** | Argo CD `kbl-ai` 조회, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
 
 - OpenShift Group 은 중첩이 안 된다. developers 권한을 주는 곳(RoleBinding, `MaaSSubscription`·`MaaSAuthPolicy`, Auth `allowedGroups`, AppProject role)에는 항상 `kbl-ai-admins` 도 함께 넣는다. Argo CD `kbl-ai` 는 예외로 admins 가 Sync 까지 하는 별도 role(`admins`)이다
-- RHOAI 프로젝트 view 는 라벨로 고를 수 없어 프로젝트마다 RoleBinding 을 둔다. 새 RHOAI 프로젝트를 만들면 `kbl-ai-developers-view` 를 추가한다
-- 프로젝트 생성: OpenShift 기본 `self-provisioners`(로그인한 모든 사용자)를 덮어써 `kbl-ai-admins` 만 허용 (`ops/platform/rbac-self-provisioner.yaml`, autoupdate false)
+- 조회는 `kai-agent`·`kbl-models`·`kbl-maas` 의 `view`(RoleBinding `kbl-ai-developers-view`)뿐이다. 다른 네임스페이스(kbl-eval 포함)는 볼 수 없다. 메트릭은 콘솔 Observe 에서 모든 네임스페이스 범위로 본다
+- `kbl-models` 의 `view` 에 InferenceService 조회가 들어 있으면 개인 OpenShift 토큰도 Raw 모델 인가(ISVC get)를 통과한다. 출발지는 NetworkPolicy 로 제한되고, 에이전트 앱 호출 신원은 `ocp-app-sa` 다
+- 모니터링: OpenShift 콘솔 Observe(Metrics, Dashboards, Alerts)를 모든 네임스페이스 범위로 본다. RHOAI 대시보드의 관리자 전용 탭(LLM Traffic/Performance/Utilization, Usage, Cluster)은 RBAC 로 열리지 않는다 (Auth `adminGroups` 대상)
+- 프로젝트 생성: OpenShift 기본 `self-provisioners`(로그인한 모든 사용자)를 덮어써 `kbl-ai-ops` 만 허용 (`ops/platform/rbac-self-provisioner.yaml`, autoupdate false)
 - AI 개발자의 워크벤치 롤은 Notebook·PVC·Secret·ConfigMap 만 쓸 수 있다. Deployment/Pod 직접 생성, NetworkPolicy·RoleBinding 변경 불가 (PoC 확인)
 - 대시보드는 프로젝트 화면을 그릴 때 사용자 권한으로 런타임·ISVC·프로파일·이미지 등을 읽는다. 지정 프로젝트에 `view` 가 없으면 "Create workbench" 가 막힌다 (audit 로그로 확인)
 - AI팀은 클러스터에서 모델을 직접 수정할 수 없다 (PoC 확인: `patch inferenceservice` → 거부). 바꾸려면 Git 에 커밋한다
@@ -106,7 +112,7 @@ AppProject(`ops/gitops/appprojects.yaml`)는 Argo 가 관리하지 않으므로 
 
 | | 운영팀 (`kbl-ai-ops`) | AI팀 (`kbl-ai-admins`, `kbl-ai-developers`) |
 |---|---|---|
-| Git | `ops/` | `ai/raw/`, `ai/maas/` |
+| Git | `ops/` | `ai/raw/`, `ai/maas/`, `ai/guardrail/` (가드레일 규칙) |
 | 하는 일 | 네임스페이스·격리, vLLM 런타임, 사용자·그룹, 에이전트 ns 등록, MaaS 게시·인가·토큰 한도, GPU quota | 모델 배포·파라미터 조정, 에이전트 개발, [모델 카탈로그](ai/CATALOG.md) |
 | 레지스트리(Nexus) | `vllm-*` push, `models-validated` push(승인) | `models-community` push |
 | 요청 | ← 런타임 추가, 다른 네임스페이스 접근, GPU quota, 에이전트 ns 등록 | |
@@ -277,8 +283,7 @@ kubelet 프로브와 `oc port-forward` 는 NetworkPolicy 영향을 받지 않는
 
 모델 이미지(ModelCar)·vLLM 이미지는 **노드(kubelet)** 가 받으므로 파드 egress 가 필요 없다.
 
-**Gen AI playground (예외 허용)**: `kbl-models` 안에서만 모델을 부른다. 만들고 쓰는 것은 **AI admin(`kbl-ai-admins`)** 만
-(`ops/kbl-models/42-rbac-ai-admin.yaml` → ClusterRole `kbl-ai-playground`: OGXServer·ConfigMap·Secret, NetworkPolicy·Deployment 권한 없음).
+**Gen AI playground (예외 허용)**: `kbl-models` 안에서만 모델을 부른다. AI 개발자·AI admin 에게는 playground 생성 권한이 없다 (ai-ops 만).
 모델 엔드포인트 등록: Gen AI studio → AI asset endpoints → Create endpoint 에
 `https://<모델>-predictor.kbl-models.svc.cluster.local:8443/v1` + Secret `playground-caller-token` 의 token.
 
@@ -488,7 +493,7 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 - MaaS: API 키 필수, 사용자별 토큰 한도(입력+출력), 키는 발급 시점 그룹 기억 → 그룹에서 빼면 키 revoke (Govern LLM access with MaaS §1.16.3), Subscription 삭제 시 그 키 모두 무효
 - MaaS 모델 파드는 gateway 외 경로로 호출할 수 없다
 - 모델 네임스페이스에서는 외부·다른 네임스페이스로 나갈 수 없다 (DNS·같은 ns·API 서버 6443 만). 다른 서비스를 불러야 하면 운영팀에 요청
-- playground 는 `kbl-models` 안에서, AI admin(`kbl-ai-admins`)만 쓴다. playground 도 모델은 토큰으로 호출한다
+- playground 는 `kbl-models` 안에서 ai-ops 만 만든다. playground 도 모델은 토큰으로 호출한다
 
 **배포**
 - 이미지·모델은 digest(`@sha256:`)로만
@@ -515,7 +520,6 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 | 토큰 한도 변경 / 사용 그룹 추가 | 사용자·AI → Ops | `ops/maas-policy/subscription-*.yaml`, `authpolicy-*.yaml` |
 | 사용자 추가 | → Ops | `ops/platform/groups.yaml` (KB Life: AD 그룹) |
 | 모델이 다른 ns 서비스 호출 | AI → Ops | `ops/kbl-models/network/allow-*.yaml` (파일 하나) |
-| playground 사용자 추가 | AI → Ops | `ops/platform/groups.yaml` 의 `kbl-ai-admins` |
 | GPU quota | AI → Ops | `ops/kbl-models/10-resourcequota.yaml`, `ops/kbl-maas/10-resourcequota.yaml` |
 | MIG 구성 변경 | → Ops (유지보수) | `ops/mig/README.md` |
 
@@ -571,6 +575,7 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 - [ai/README.md](ai/README.md) — AI팀 작업 규칙 (Raw·MaaS), 모니터링
 - [ops/README.md](ops/README.md) — 운영팀 작업 (설치, 런타임 추가, MaaS 운영, 에이전트 ns 등록)
 - [ops/agent/README.md](ops/agent/README.md) — 에이전트 ns 등록·해지, 워크벤치 프로젝트
+- [ops/guardrail/README.md](ops/guardrail/README.md) — NeMo Guardrails 인증 구조·확인, [ai/guardrail/README.md](ai/guardrail/README.md) — 가드레일 규칙(AI팀)
 - [ops/network-isolation/README.md](ops/network-isolation/README.md) — 네트워크 격리
 - [ops/mig/README.md](ops/mig/README.md) — MIG 구성·변경 절차
 - [examples/README.md](examples/README.md) — 에이전트 호출 예시
