@@ -3,6 +3,7 @@
 #   NeMo 네임스페이스 서비스에 view 권한이 있는 토큰만 받는다 (Enabling AI safety with Guardrails §1.2.1)
 #   호출자 권한: 에이전트 공통 SA ocp-app-sa 에 kbl-guardrail view (ops/agent/kai-agent.yaml (5)). 에이전트 파드는 이 SA 로 실행하면 된다
 #   Service 는 443 → 8443 (service CA 인증서), Route 는 reencrypt (테스트 클러스터 관찰)
+#   주의: 인증 없이 만든 CR 에 나중에 켜면 기존 Service(80→8000)·Route(edge)가 남아 인증이 우회된다 → README 의 '주의' 절을 보고 Service·Route 를 재생성한다
 # - 규칙: nemoConfigs[].configMaps 의 ConfigMap 은 AI팀 폴더 ai/guardrail/ 이 kustomize 로 만든다 (Argo 앱 kbl-ai-guardrail)
 #   모델마다 config 하나: 프록시형에서 NeMo 는 요청의 model 이름을 config 의 base_url 로 보내므로(테스트 클러스터 관찰),
 #   predictor 주소가 다른 Raw 모델은 config 를 나눈다. 규칙은 같고(ai/guardrail/rules/pii) 모델 주소만 다르다

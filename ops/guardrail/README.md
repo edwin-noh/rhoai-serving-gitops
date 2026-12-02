@@ -81,6 +81,23 @@ for m in qwen3-1-7b qwen3-4b-instruct; do
 done
 ```
 
+## 주의: 이미 있는 CR 에 인증을 켤 때 (Service·Route 재생성 필요)
+테스트 클러스터에서 확인한 내용이다(2026-12-01, RHOAI 3.5). 인증 없이 만든 CR 에 `enable-auth: 'true'` 를 추가하면 결과가 반쪽만 바뀐다.
+- **바뀌는 것**: operator 가 Deployment 에 kube-rbac-proxy(8443)를 붙인다.
+- **안 바뀌는 것**: 기존 Service(`80 → 8000`, NeMo 직결)와 Route(edge)는 그대로 남는다.
+  → **Route·Service 로 들어온 요청이 프록시를 건너뛰어 토큰 없이도 200 이 된다.**
+
+확인과 조치:
+```bash
+oc get svc kbl-nemo-guardrails -n kbl-guardrail -o jsonpath='{.spec.ports[0].port}->{.spec.ports[0].targetPort}{"\n"}'   # 443->8443 이어야 한다
+oc get route kbl-nemo-guardrails -n kbl-guardrail -o jsonpath='{.spec.tls.termination}{"\n"}'                         # reencrypt 여야 한다
+# 80->8000 / edge 이면 operator 소유 리소스(ownerReference NemoGuardrails, Git 에 없음)를 지워 다시 만들게 한다 (잠시 호출 중단)
+oc delete svc,route kbl-nemo-guardrails -n kbl-guardrail
+```
+- 처음부터 인증을 켜고 만든 CR(model-hub 의 `kbl-nemo-guardrails`)은 `443 → 8443`, reencrypt 로 만들어졌다.
+- 지우면 다시 만들어진다는 것은 아직 확인하지 않았다. 지운 뒤 위 두 명령으로 확인한다.
+- 프록시 자체는 정상이다. 파드 안에서 `https://localhost:8443` 으로 부르면 토큰 없음 401, `ocp-app-sa` 200, `kai-agent/default` 403 이었다.
+
 ## 운영
 - **NeMo 토큰 교체**: `oc delete secret nemo-guardrails-sa-token -n kbl-guardrail` → Argo 가 다시 만든다 → `oc rollout restart deploy/kbl-nemo-guardrails -n kbl-guardrail`
 - **모델 추가 (AI팀 요청)**: AI팀의 `ai/guardrail` 변경(ConfigMap `nemo-pii-<모델>`)이 머지·동기화된 뒤 `30-nemoguardrails.yaml` 의 `nemoConfigs` 에 `{name: pii-<모델>, configMaps: [nemo-pii-<모델>]}` 를 추가한다. ConfigMap 이 먼저 있어야 NeMo 가 뜬다
