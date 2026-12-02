@@ -1,4 +1,4 @@
-# 가드레일 규칙 → 모델별 ConfigMap (AI팀 관리, Argo 앱 kbl-ai-guardrail)
+# 가드레일 규칙 → 모델별 ConfigMap (AI팀 관리, Argo 앱 kbl-ops-guardrail-rules)
 # - 규칙(rules/pii/)은 한 벌을 모든 모델이 공유하고, 모델 주소(models/<모델>.yaml)만 모델마다 다르다
 # - 프록시형에서 NeMo 는 요청의 model 이름을 config 의 base_url 로 보낸다 → Raw 모델은 predictor 주소가 달라 모델마다 config 가 필요하다
 # - operator 는 config 하나에 ConfigMap 하나만 받으므로 규칙·모델 파일을 ConfigMap 하나에 합친다 (NeMo 가 디렉터리의 yaml 을 병합)

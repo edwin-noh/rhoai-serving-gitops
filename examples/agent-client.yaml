@@ -1,6 +1,6 @@
 # 에이전트팀용 예시 (Argo CD 가 동기화하지 않는다). 에이전트 네임스페이스(예: kai-agent)에 적용한다
 # 전제: 에이전트팀이 SA ocp-app-sa 를 만들고, Ops 가 ops/agent/<ns>.yaml 로 등록
-#       (네트워크 라벨 + ocp-app-sa 의 kbl-models RoleBinding + 장기 토큰 Secret ocp-app-sa-token)
+#       (네트워크 라벨 + ocp-app-sa 의 kbl-models·kbl-guardrail RoleBinding). 토큰은 파드에 마운트되는 projected SA 토큰을 쓴다
 # 설계: 에이전트_모델호출_인증.md
 #   oc apply -n kai-agent -f examples/agent-client.yaml
 ---
@@ -54,9 +54,11 @@ spec:
         app: agent
     spec:
       restartPolicy: Never
-      # 에이전트 공통 SA. Raw 모델·가드레일 호출에는 아래 env TOKEN(장기 토큰)을 쓴다
-      # - SA 토큰 마운트는 끄지 않는다: MLflow(MLFLOW_TRACKING_AUTH=kubernetes-namespaced)는 마운트된 토큰을 쓴다 (ops/agent/mlflow.md).
-      #   MLflow 를 쓰지 않으면 automountServiceAccountToken: false 로 꺼도 된다
+      # 에이전트 공통 SA. Raw 모델·가드레일·MLflow 모두 이 SA 의 마운트된 projected 토큰으로 인증한다
+      # - 토큰 경로: /var/run/secrets/kubernetes.io/serviceaccount/token. kubelet 이 만료 전에 새 토큰으로 바꾼다
+      #   → 요청할 때마다 파일을 다시 읽는다 (아래 curl 마다 $(cat ...)). 시작할 때 한 번 읽어 변수에 두지 않는다
+      # - automountServiceAccountToken 을 끄지 않는다
+      # - 만료 시간을 직접 정하려면 아래 주석의 projected 볼륨(expirationSeconds)을 쓴다. 기본 마운트 토큰은 1시간 요청·1년 만료(warnafter 1시간)
       serviceAccountName: ocp-app-sa
       containers:
         - name: client
@@ -64,11 +66,9 @@ spec:
           env:
             - name: ISVC_URL
               value: https://qwen3-1-7b-predictor.kbl-models.svc:8443/v1
-            # Raw 모델 호출용 장기 토큰 (ops/agent/<ns>.yaml 의 Secret ocp-app-sa-token). 만료되지 않아 다시 읽을 필요가 없다
-            - name: TOKEN
-              valueFrom:
-                secretKeyRef: {name: ocp-app-sa-token, key: token}
-            # NeMo Guardrails (kbl-guardrail, 토큰 인증). 같은 TOKEN 으로 호출한다
+            - name: TOKEN_FILE
+              value: /var/run/secrets/kubernetes.io/serviceaccount/token
+            # NeMo Guardrails (kbl-guardrail, 토큰 인증). 모델과 같은 토큰으로 호출한다
             - name: GUARD_URL
               value: https://kbl-nemo-guardrails.kbl-guardrail.svc
             - name: MAAS_URL
@@ -83,10 +83,10 @@ spec:
             - -c
             - |
               CA=/etc/service-ca/service-ca.crt     # ISVC 프록시 인증서는 OpenShift service CA 가 서명
-              echo "== ISVC (장기 토큰 env TOKEN)"
-              curl -s --cacert $CA -H "Authorization: Bearer $TOKEN" "$ISVC_URL/models" -w '\nHTTP %{http_code}\n'
-              echo "== 가드레일 체크형 (같은 TOKEN)"
-              curl -s --cacert /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt -H "Authorization: Bearer $TOKEN" \
+              echo "== ISVC (마운트된 projected 토큰, 요청마다 다시 읽는다)"
+              curl -s --cacert $CA -H "Authorization: Bearer $(cat $TOKEN_FILE)" "$ISVC_URL/models" -w '\nHTTP %{http_code}\n'
+              echo "== 가드레일 체크형 (같은 토큰)"
+              curl -s --cacert /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt -H "Authorization: Bearer $(cat $TOKEN_FILE)" \
                 -H 'Content-Type: application/json' -d '{"model":"qwen3-1-7b","guardrails":{"config_id":"pii-qwen3-1-7b"},"messages":[{"role":"user","content":"주민번호 900101-1234567"}]}' \
                 "$GUARD_URL/v1/guardrail/checks" -w '\nHTTP %{http_code}\n'
               echo "== MaaS (API 키)"
@@ -98,7 +98,18 @@ spec:
             - name: service-ca
               mountPath: /etc/service-ca
               readOnly: true
+            # (선택) 만료 시간을 직접 정한 토큰. 쓰면 TOKEN_FILE 을 /var/run/secrets/model-token/token 으로 바꾼다
+            # - name: model-token
+            #   mountPath: /var/run/secrets/model-token
+            #   readOnly: true
       volumes:
+        # (선택) projected SA 토큰: expirationSeconds 최소 600. audience 를 비워 API 서버 audience(kube-rbac-proxy TokenReview 통과)로 둔다
+        # - name: model-token
+        #   projected:
+        #     sources:
+        #       - serviceAccountToken:
+        #           path: token
+        #           expirationSeconds: 3600
         # OpenShift 가 모든 네임스페이스에 자동으로 만드는 service CA 번들
         - name: service-ca
           configMap:

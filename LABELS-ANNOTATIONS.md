@@ -36,7 +36,7 @@
 | `kblife.co.kr/runtime-tier` | label | `ga` / `fast` / `community` | **자체** | 등급 표시. `oc get servingruntime -L kblife.co.kr/runtime-tier`, PR 리뷰 |
 | `kblife.co.kr/support-status` | annotation | `supported` / `unsupported` | **자체** — ⚠ 공식 `opendatahub.io/support-status` 와 중복 (아래 권고) | 지금은 표시용일 뿐 대시보드 노출을 막지 않는다 |
 
-## 2. InferenceService (`ai/raw/qwen3-4b-instruct.yaml`)
+## 2. InferenceService (`ops/models/raw/qwen3-4b-instruct.yaml`)
 
 | 키 | 종류 | 값 | 근거 | 누가 쓰나 / 효과 |
 |---|---|---|---|---|
@@ -48,6 +48,7 @@
 | `opendatahub.io/hardware-profile-namespace` | annotation | `redhat-ods-applications` | **관찰** (위와 같음) | 프로파일이 있는 네임스페이스 |
 | `opendatahub.io/model-type` | annotation | `generative` | **관찰** 대시보드가 만든 ISVC, 템플릿 metadata(`["generative"]`) | 대시보드의 생성형/예측형 구분(Gen AI 기능 노출 등) |
 | `security.opendatahub.io/enable-auth` | annotation | `"false"` | **문서**는 LLMInferenceService(llm-d 5장)·Guardrails 용. ISVC 는 대시보드 "Require token authentication" 체크박스로만 설명(Deploying models §2.9) / **관찰** 대시보드가 ISVC 에 이 키를 씀 | `true` 면 인증 프록시 사이드카. 네트워크 격리(SA 토큰 미마운트)와 충돌해 우리는 `false` |
+| `kblife.co.kr/auth` | label | `disabled` (인증을 끈 모델만) | **자체** — ISVC 라벨은 predictor 파드에 전파됨(관찰) | NetworkPolicy `allow-model-ingress-no-auth`(`ops/kbl-models/36-netpol-ingress.yaml`)가 이 라벨이 있는 파드만 8080 을 연다. `enable-auth: "false"` 와 항상 함께 쓴다 |
 | `kblife.co.kr/runtime-tier`, `kblife.co.kr/model-source` | label | `ga`, `validated` | **자체** | 등급·출처 표시, 카탈로그, PR 리뷰 (`storageUri` repo 와 맞는지) |
 
 대시보드가 ISVC 에 쓰지만 우리가 **일부러 쓰지 않는 것** (관찰, model-hub 의 대시보드 배포 기준):
@@ -62,7 +63,7 @@
 | annotation `opendatahub.io/hardware-profile-resource-version` | webhook 이 넣는 프로파일 버전 | 사람이 쓰지 않음 |
 | label `modelregistry.opendatahub.io/*` | Model Registry 연결 | 레지스트리 연동 시 |
 
-## 3. LLMInferenceService (`ai/maas/qwen3-4b-instruct.yaml`)
+## 3. LLMInferenceService (`ops/models/maas/qwen3-4b-instruct.yaml`)
 
 | 키 | 종류 | 값 | 근거 | 누가 쓰나 / 효과 |
 |---|---|---|---|---|

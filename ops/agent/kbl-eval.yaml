@@ -3,7 +3,7 @@
 #   kblife.co.kr/model-consumer 라벨도 그쪽에 있다(네트워크). 여기서는 토큰 권한만 연다.
 # - job pod 는 EvalHub operator 가 만든 SA 로 실행되고, sidecar 가 그 SA 토큰을 Bearer 로 넣는다
 #   (RHOAI 3.5 Evaluating AI systems 2.16 "Authenticate models with a ServiceAccount token")
-# - AI 개발자·AI admin 에게는 kbl-eval 조회 권한을 주지 않는다 (개발자 조회 범위: kai-agent·kbl-models·kbl-maas)
+# - AI 개발자에게는 kbl-eval 조회 권한을 주지 않는다 (개발자 조회 범위: kai-agent·kai-workbench·kbl-models·kbl-maas)
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:

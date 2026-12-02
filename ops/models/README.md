@@ -1,13 +1,16 @@
-# AI팀: InferenceService
+# 모델: InferenceService(Raw)·LLMInferenceService(MaaS)
+
+> **Ops 가 관리합니다.** 예전 `ai/` 폴더(AI팀 커밋)를 고객 요청으로 `ops/` 로 합쳤습니다. AI팀은 저장소와 Argo CD 모델 앱을 **조회만** 하고,
+> 모델 추가·변경은 Ops 에 요청합니다. 아래 규칙은 Ops 가 커밋·리뷰할 때 지키는 기준입니다.
 
 > 현재는 소형 모델 `qwen3-1-7b`(Qwen3-1.7B) 를 `raw/`(KServe InferenceService)와 `maas/`(LLMInferenceService, MaaS 게시)로
 > **동시에** 띄워 두 방식을 비교합니다. GPU 1장(12GB)을 time-slicing 으로 2개로 나눠 쓰고, 파드마다 `--gpu-memory-utilization=0.45` 로 메모리를 나눕니다.
 > Qwen3-4B 는 raw 쪽은 `serving.kserve.io/stop` 으로 정지, maas 쪽은 전체 주석(보관본)입니다.
 
-`raw/` 의 파일 하나가 모델 하나(InferenceService)입니다. 앱을 켜면 Argo CD(`kbl-ai-raw`)가 동기화하고,
-파일을 지우면 모델도 내려갑니다. 이 폴더에는 **InferenceService 만** 둘 수 있습니다 (다른 리소스는 Argo CD 가 거부).
+`raw/` 의 파일 하나가 모델 하나(InferenceService)입니다. 앱을 켜면 Argo CD(`kbl-ops-models-raw`)가 동기화하고,
+파일을 지우면 모델도 내려갑니다. 이 폴더에는 **InferenceService 만** 둡니다 (AppProject `kbl-ops` 는 모든 리소스를 허용하므로 리뷰로 지킨다).
 
-런타임(ServingRuntime), 네임스페이스, 네트워크, quota 는 Ops팀이 관리합니다 ([../ops/README.md](../ops/README.md)).
+런타임(ServingRuntime), 네임스페이스, 네트워크, quota 도 Ops 가 관리합니다 ([../README.md](../README.md)).
 
 ## 규칙
 
@@ -35,7 +38,7 @@
 | `serviceAccountName` 을 `model-serving` 이외로 | 파드 권한·pull secret 은 Ops 가 정한 SA 로만 |
 | `automountServiceAccountToken: true` (토큰 인증을 켜지 않았는데) | API 토큰 노출. 토큰 인증(`enable-auth: "true"`)일 때만 `true` |
 | 라벨 `networking.kserve.io/visibility: exposed` | 외부 Route. 외부 노출은 Gateway 로 |
-| `security.opendatahub.io/enable-auth: "false"` | **ISVC 는 토큰 인증 필수.** 에이전트는 8443(프록시)으로만 접근할 수 있어 인증을 끄면 호출할 수 없다. 호출 권한은 Ops 에 요청(`ops/kbl-models/50-model-callers.yaml`) |
+| `security.opendatahub.io/enable-auth: "false"` | **ISVC 는 토큰 인증이 기본.** 정책 예외로 끌 때는 라벨 `kblife.co.kr/auth: disabled` 를 **같은 커밋에서 함께** 붙인다 → NetworkPolicy `allow-model-ingress-no-auth` 가 그 모델 파드의 8080 을 같은 ns·등록 에이전트 ns·router 에 연다. 라벨이 없으면 8443 프록시가 없어 호출되지 않는다. 반대로 라벨만 있고 인증이 켜져 있으면 8080 으로 토큰 우회가 되므로 둘이 같이 있는지 리뷰한다 |
 | 태그로 지정한 `storageUri` | digest 만 허용 (검사한 이미지와 정확히 일치시키기 위해) |
 
 ## 모델 추가
@@ -52,7 +55,7 @@ uv run hf-modelcar models/<name> \
 #    metadata.name / display-name, 라벨, runtime, storageUri, args(--max-model-len 등), resources
 
 # 3. 커밋 전 스키마 확인 (권한이 있으면)
-oc apply --dry-run=server -f ai/raw/<모델>.yaml
+oc apply --dry-run=server -f ops/models/raw/<모델>.yaml
 
 # 4. 카탈로그 갱신 (같은 커밋에 포함)
 uv run scripts/model-catalog.py
@@ -93,14 +96,13 @@ curl -s localhost:8080/v1/models
 
 | 증상 | 확인할 것 |
 |---|---|
-| Argo CD `resource ... is not permitted in project` | 이 폴더에 InferenceService 가 아닌 리소스가 있음 |
 | 파드 `Pending` | 네임스페이스 GPU quota(`oc describe quota -n kbl-models`), GPU 노드 여유 |
 | `ImagePullBackOff` | storageUri digest 가 Nexus 에 있는지 |
 | vLLM 기동 중 OOM / KV cache 부족 | `--max-model-len` 축소, `--gpu-memory-utilization` 조정 |
 
 ## llm-d + MaaS 모델 (`maas/`)
 
-`maas/` 의 파일 하나가 LLMInferenceService 하나입니다 (네임스페이스 `kbl-maas`, Argo CD 앱 `kbl-ai-maas`).
+`maas/` 의 파일 하나가 LLMInferenceService 하나입니다 (네임스페이스 `kbl-maas`, Argo CD 앱 `kbl-ops-models-maas`).
 MaaS 게시(MaaSModelRef)와 누가·얼마나 쓸 수 있는지(MaaSAuthPolicy·MaaSSubscription)는 Ops팀이 관리합니다.
 
 | 바꿀 수 있는 것 | 바꾸지 않는 것 (Ops팀 요청) |
@@ -116,7 +118,7 @@ oc logs -n kbl-maas deploy/<모델>-kserve -c main | grep 'vllm version'   # vLL
 
 ## Gen AI playground (`kbl-models`, ai-ops 만)
 
-- 만드는 것은 ai-ops(`kbl-ai-ops`)만. AI 개발자·AI admin 은 조회만
+- 만드는 것은 ai-ops(`kbl-ai-ops`)만. AI 개발자는 조회만
 - playground 는 같은 네임스페이스에서만 모델을 부른다. 다른 네임스페이스·클러스터 밖에서는 이 모델에 닿을 수 없다
 - 모델 엔드포인트 등록: Gen AI studio → AI asset endpoints → **Create endpoint**
   - URL: `https://<모델>-predictor.kbl-models.svc.cluster.local:8443/v1`
@@ -126,12 +128,12 @@ oc logs -n kbl-maas deploy/<모델>-kserve -c main | grep 'vllm version'   # vLL
 
 ## 가드레일 규칙 (`guardrail/`)
 
-NeMo Guardrails 규칙(ConfigMap)은 `guardrail/` 에 둡니다 (Argo CD `kbl-ai-guardrail` → `kbl-guardrail`). NeMo 서버와 인증은 Ops 가 관리합니다.
+NeMo Guardrails 규칙(ConfigMap)은 `guardrail/` 에 둡니다 (Argo CD `kbl-ops-guardrail-rules` → `kbl-guardrail`). NeMo 서버와 인증은 Ops 가 관리합니다.
 규칙과 ConfigMap 이름·네임스페이스 제한: [guardrail/README.md](guardrail/README.md). ConfigMap 은 `guardrail/` 에만 두고 `raw/`·`maas/` 에는 두지 않습니다.
 
 ## 모니터링
 
-| 화면 | AI 개발자·AI admin | 비고 |
+| 화면 | AI 개발자 | 비고 |
 |---|---|---|
 | RHOAI 대시보드 Observe & monitor → **Models** 탭 | 보임 | 접근 가능한 프로젝트(kbl-models)의 ISVC 메트릭 |
 | Observe & monitor → **LLM Traffic / Performance / Utilization**, **Usage**, **Cluster** 탭 | 안 보임 (클러스터 관리자만) | RHOAI 3.5.3 operator 가 이 탭들의 대시보드를 관리자용(`*-admin`, 클러스터 전체 메트릭)으로만 배포한다. RBAC 로 열 수 없다 |

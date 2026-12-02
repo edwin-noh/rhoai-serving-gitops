@@ -4,11 +4,11 @@
 #   호출자 권한: 에이전트 공통 SA ocp-app-sa 에 kbl-guardrail view (ops/agent/kai-agent.yaml (5)). 에이전트 파드는 이 SA 로 실행하면 된다
 #   Service 는 443 → 8443 (service CA 인증서), Route 는 reencrypt (테스트 클러스터 관찰)
 #   주의: 인증 없이 만든 CR 에 나중에 켜면 기존 Service(80→8000)·Route(edge)가 남아 인증이 우회된다 → README 의 '주의' 절을 보고 Service·Route 를 재생성한다
-# - 규칙: nemoConfigs[].configMaps 의 ConfigMap 은 AI팀 폴더 ai/guardrail/ 이 kustomize 로 만든다 (Argo 앱 kbl-ai-guardrail)
+# - 규칙: nemoConfigs[].configMaps 의 ConfigMap 은 ops/guardrail-rules/ 가 kustomize 로 만든다 (Argo 앱 kbl-ops-guardrail-rules)
 #   모델마다 config 하나: 프록시형에서 NeMo 는 요청의 model 이름을 config 의 base_url 로 보내므로(테스트 클러스터 관찰),
-#   predictor 주소가 다른 Raw 모델은 config 를 나눈다. 규칙은 같고(ai/guardrail/rules/pii) 모델 주소만 다르다
+#   predictor 주소가 다른 Raw 모델은 config 를 나눈다. 규칙은 같고(ops/guardrail-rules/rules/pii) 모델 주소만 다르다
 #   config_id = pii-<모델>. 에이전트는 config_id 와 model 을 짝지어 부른다 (짝이 틀리면 HTTP 200 + "Internal server error")
-#   모델 추가: AI팀이 ai/guardrail 에 ConfigMap 을 추가 → 여기 nemoConfigs 에 항목 추가 (ConfigMap 이 먼저 있어야 NeMo 가 뜬다)
+#   모델 추가: ops/guardrail-rules 에 ConfigMap 을 추가 → 여기 nemoConfigs 에 항목 추가 (ConfigMap 이 먼저 있어야 NeMo 가 뜬다)
 #   한 config 에 ConfigMap 을 여러 개 지정하면 operator 가 같은 경로에 중복 마운트해 Deployment 생성이 실패한다 (하나로 합친다)
 # - NeMo → 모델 토큰: spec.env MAIN_MODEL_API_KEY ← nemo-guardrails-sa-token (10-serviceaccount.yaml).
 #   규칙 ConfigMap 의 models[].api_key_env_var 와 이름이 같아야 한다 (§1.2.2.4)

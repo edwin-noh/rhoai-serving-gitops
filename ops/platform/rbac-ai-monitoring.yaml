@@ -1,8 +1,8 @@
-# AI 개발자·AI admin(kbl-ai-developers, kbl-ai-admins): OpenShift 콘솔 모니터링 화면 (클러스터 범위)
-# - 리소스 조회는 네임스페이스 view 3곳뿐이다: kai-agent(ops/agent/kai-agent.yaml), kbl-models(ops/kbl-models/40-rbac-ai.yaml),
+# AI 개발자(kbl-ai-developers): OpenShift 콘솔 모니터링 화면 (클러스터 범위)
+# - 리소스 조회는 네임스페이스 view 4곳뿐이다: kai-agent·kai-workbench(ops/agent/), kbl-models(ops/kbl-models/40-rbac-ai.yaml),
 #   kbl-maas(ops/kbl-maas/40-rbac.yaml). 메트릭·대시보드·알림은 아래 바인딩으로 모든 네임스페이스 범위로 본다
-# - 쓰기 권한은 kai-agent 의 워크벤치(ClusterRole kbl-ai-workbench)뿐이다
-# - OpenShift Group 은 중첩이 안 되므로 두 그룹을 subject 로 함께 넣는다
+# - Perses 대시보드: kbl-observability 의 대시보드·데이터소스 조회 (파일 끝)
+# - 쓰기 권한은 kai-workbench 의 워크벤치(ClusterRole kbl-ai-workbench)뿐이다
 # - RHOAI 대시보드의 관리자 전용 탭(LLM Traffic/Performance/Utilization, Usage, Cluster)은 RBAC 로 열리지 않는다
 #   (RHOAI Auth CR adminGroups 대상). 여기서는 OpenShift 콘솔 Observe 와 RHOAI 의 권한 범위 화면만 연다
 
@@ -19,9 +19,6 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: kbl-ai-developers
-  - apiGroup: rbac.authorization.k8s.io
-    kind: Group
-    name: kbl-ai-admins
 ---
 # PrometheusRule(알림 규칙) 조회. RHOAI 3.5 Monitoring your AI systems 5.3 이 메트릭 화면 전제로 요구하는 롤
 apiVersion: rbac.authorization.k8s.io/v1
@@ -36,6 +33,37 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: kbl-ai-developers
+---
+# Perses 대시보드 조회: kbl-observability (observability 프로젝트가 만든 KB 대시보드 kbl-llm-service 등)
+# - OpenShift 콘솔의 Perses 대시보드(COO UI 플러그인)는 대시보드가 있는 네임스페이스의 PersesDashboard·PersesDatasource 조회 권한이 필요하다
+# - view 전체(ConfigMap 등 포함) 대신 COO 가 제공하는 조회 전용 롤만 준다 (persesdashboard-viewer-role, persesdatasource-viewer-role)
+# - 데이터소스 rhoai-data-science-prometheus 는 Perses 가 RHOAI Thanos Querier(redhat-ods-monitoring)로 프록시한다 (사용자 토큰을 쓰지 않음)
+#   → 이 대시보드로는 RHOAI 관측성 스택이 수집한 모든 네임스페이스의 메트릭이 보인다
+# - 네임스페이스 kbl-observability 는 이 리포가 만들지 않는다. 없는 클러스터에서는 이 두 바인딩의 동기화가 실패한다
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kbl-ai-perses-dashboard-viewer
+  namespace: kbl-observability
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: persesdashboard-viewer-role
+subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
-    name: kbl-ai-admins
+    name: kbl-ai-developers
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kbl-ai-perses-datasource-viewer
+  namespace: kbl-observability
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: persesdatasource-viewer-role
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: kbl-ai-developers

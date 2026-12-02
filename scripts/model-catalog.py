@@ -20,8 +20,8 @@ from pathlib import Path
 import yaml
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
-MODELS_DIR = PROJECT_DIR / "ai" / "raw"
-CATALOG_FILE = PROJECT_DIR / "ai" / "CATALOG.md"
+MODELS_DIR = PROJECT_DIR / "ops" / "models" / "raw"
+CATALOG_FILE = PROJECT_DIR / "ops" / "models" / "CATALOG.md"
 
 
 def _arg(args: list[str], name: str) -> str | None:

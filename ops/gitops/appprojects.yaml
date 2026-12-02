@@ -1,9 +1,9 @@
-# Argo CD 프로젝트 (OpenShift GitOps 기본 인스턴스, ai-ops 가 적용)
-# - kbl-ops: ai-ops(그룹 kbl-ai-ops). 클러스터 설정과 kbl-models 네임스페이스 리소스 전체
-# - kbl-ai: AI팀. 개발자(kbl-ai-developers)는 앱 조회, AI admin(kbl-ai-admins)·ai-ops 는 조회와 Sync. kbl-models 의 InferenceService, kbl-maas 의 LLMInferenceService,
-#   kbl-guardrail 의 가드레일 규칙 ConfigMap 만 동기화할 수 있다.
-#   폴더(나중에 리포)에 다른 리소스를 넣어도 Argo CD 가 동기화를 거부한다
+# Argo CD 프로젝트 (OpenShift GitOps 기본 인스턴스, ai-ops 가 적용 — Argo 가 관리하지 않으므로 바꾸면 oc apply -f)
+# - kbl-ops: 모든 앱. 저장소는 ops/ 하나이고 커밋·Sync 는 ai-ops(그룹 kbl-ai-ops)만 한다
+#   예전에는 AI팀용 프로젝트 kbl-ai(ai/ 폴더)가 따로 있었다. 고객 요청으로 ai/ 를 ops/ 로 합치고 kbl-ai 를 없앴다
+#   (AI팀은 Git 저장소 조회만, 변경은 Ops 에 요청)
 # - roles: Argo CD UI/CLI 권한. OpenShift Group 이름으로 매핑한다 (ArgoCD CR 의 전역 RBAC 는 건드리지 않음)
+#   ops: kbl-ops 앱 전체 / developers: 모델·가드레일 규칙 앱만 조회(배포 상태 확인용, Sync 불가)
 # 리포를 분리하면 sourceRepos 를 각 리포로 바꾼다. 폐쇄망이면 사내 Git 주소로 바꾼다
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -62,54 +62,16 @@ spec:
       policies:
         - p, proj:kbl-ops:ops, applications, *, kbl-ops/*, allow
         - p, proj:kbl-ops:ops, logs, get, kbl-ops/*, allow
----
-apiVersion: argoproj.io/v1alpha1
-kind: AppProject
-metadata:
-  name: kbl-ai
-  namespace: openshift-gitops
-spec:
-  description: AI팀 - kbl-models 의 InferenceService, kbl-maas 의 LLMInferenceService, kbl-guardrail 의 가드레일 규칙(ConfigMap)
-  sourceRepos:
-    - https://github.com/edwin-noh/rhoai-serving-gitops.git
-  destinations:
-    - server: https://kubernetes.default.svc
-      namespace: kbl-models
-    - server: https://kubernetes.default.svc
-      namespace: kbl-maas
-    # 가드레일 규칙 (ai/guardrail → 앱 kbl-ai-guardrail). NemoGuardrails CR 은 Ops(ops/guardrail)
-    - server: https://kubernetes.default.svc
-      namespace: kbl-guardrail
-  clusterResourceWhitelist: []
-  # MaaSModelRef / MaaSSubscription / MaaSAuthPolicy / LLMInferenceServiceConfig 는 Ops팀 소유라 허용하지 않는다
-  namespaceResourceWhitelist:
-    - group: serving.kserve.io
-      kind: InferenceService
-    - group: serving.kserve.io
-      kind: LLMInferenceService
-    # 가드레일 규칙 (ai/guardrail). 주의: AppProject 는 목적지별로 종류를 묶거나 이름으로 제한하지 못한다.
-    # → ai/ 아래 어느 파일이든 metadata.namespace 를 kbl-models·kbl-maas 로 쓰면 그곳에도 ConfigMap 을 만들 수 있다
-    #   (kbl-models 에는 모델 인증 설정 <isvc>-kube-rbac-proxy-sar-config 가 있다).
-    # → PR 리뷰로 막는다: ConfigMap 은 ai/guardrail/ 에만, namespace kbl-guardrail, 이름 nemo-pii-rule·nemo-rules-* 만,
-    #   operator 가 만드는 이름(kbl-nemo-guardrails-*, *-kube-rbac-proxy-*) 금지 (ai/guardrail/README.md, ai/README.md)
-    - group: ""
-      kind: ConfigMap
-  roles:
-    # AI 개발자는 Git 에 커밋만 하고 앱은 조회만 한다 (앱이 자동 sync 라 Sync 권한이 필요 없다)
+    # AI 개발자(kbl-ai-developers): 모델·가드레일 규칙 앱의 상태와 로그만 본다. Sync·설정 변경·삭제 불가
+    # 앱을 추가하면 여기에도 이름을 넣는다 (그 밖의 kbl-ops 앱은 보이지 않는다)
     - name: developers
-      description: AI 개발자 - kbl-ai 앱 조회
+      description: AI 개발자 - 모델·가드레일 규칙 앱 조회
       groups:
         - kbl-ai-developers
       policies:
-        - p, proj:kbl-ai:developers, applications, get, kbl-ai/*, allow
-        - p, proj:kbl-ai:developers, logs, get, kbl-ai/*, allow
-    # AI admin 과 ai-ops 는 kbl-ai 앱을 조회하고 Sync 할 수 있다 (앱 설정 변경·삭제 불가)
-    - name: admins
-      description: AI admin, ai-ops - kbl-ai 앱 조회와 Sync
-      groups:
-        - kbl-ai-admins
-        - kbl-ai-ops
-      policies:
-        - p, proj:kbl-ai:admins, applications, get, kbl-ai/*, allow
-        - p, proj:kbl-ai:admins, applications, sync, kbl-ai/*, allow
-        - p, proj:kbl-ai:admins, logs, get, kbl-ai/*, allow
+        - p, proj:kbl-ops:developers, applications, get, kbl-ops/kbl-ops-models-raw, allow
+        - p, proj:kbl-ops:developers, applications, get, kbl-ops/kbl-ops-models-maas, allow
+        - p, proj:kbl-ops:developers, applications, get, kbl-ops/kbl-ops-guardrail-rules, allow
+        - p, proj:kbl-ops:developers, logs, get, kbl-ops/kbl-ops-models-raw, allow
+        - p, proj:kbl-ops:developers, logs, get, kbl-ops/kbl-ops-models-maas, allow
+        - p, proj:kbl-ops:developers, logs, get, kbl-ops/kbl-ops-guardrail-rules, allow

@@ -5,6 +5,7 @@
 #   토큰 검증·권한(Role model-caller)은 프록시가 한다 → 토큰 없이는 어디서도 호출 불가
 # - 8080(vLLM 직결)·9464(OGX) 등 메트릭 포트 ← 모니터링 네임스페이스만 (아래 allow-monitoring-ingress).
 #   같은 네임스페이스·에이전트 네임스페이스에는 열지 않는다 (토큰 우회 방지)
+#   예외: 토큰 인증을 끈 모델(enable-auth: "false" + 라벨 kblife.co.kr/auth: disabled)은 8443 프록시가 없으므로 8080 을 연다 (아래 allow-model-ingress-no-auth)
 # - 호출자 등록(라벨 + SA + RoleBinding): ops/agent/<ns>.yaml
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -46,6 +47,38 @@ spec:
     #           app.kubernetes.io/instance: redhat-ods-monitoring.data-science-collector
     #   ports:
     #     - {protocol: TCP, port: 8080}
+---
+# 토큰 인증을 끈 모델: 8080(vLLM 직결) ← 같은 네임스페이스 + 등록된 에이전트 네임스페이스 + router(외부 Route)
+# - enable-auth: "false" 면 kube-rbac-proxy(8443)가 없고 Service 가 8080 으로 간다. 위 allow-model-ingress(8443)로는 받을 수 없다
+# - 대상은 ISVC 에 라벨 kblife.co.kr/auth: disabled 를 붙인 모델만이다 (ISVC 라벨은 predictor 파드에 전파된다 — 테스트 클러스터 확인).
+#   인증을 켠 모델의 8080 은 열리지 않는다 → 인증 모델의 토큰 우회를 막는다
+# - 인증을 끄는 것은 정책 예외다 (ops/models/README.md). enable-auth 와 라벨을 한 커밋에서 함께 바꾸고, 되돌릴 때 라벨도 뺀다
+#   라벨만 붙이고 인증을 켜 두면 인증 모델의 8080 이 열려 토큰 없이 호출된다 → 리뷰에서 둘이 같이 있는지 확인한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-model-ingress-no-auth
+  namespace: kbl-models
+spec:
+  podSelector:
+    matchLabels:
+      kblife.co.kr/auth: disabled
+    matchExpressions:
+      - key: serving.kserve.io/inferenceservice
+        operator: Exists
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kblife.co.kr/model-consumer: "true"
+        - namespaceSelector:
+            matchLabels:
+              network.openshift.io/policy-group: ingress
+      ports:
+        - {protocol: TCP, port: 8080}
 ---
 # 모니터링 네임스페이스 → 이 네임스페이스의 모든 파드·포트 (vLLM 8080, OGX 9464 등 메트릭 수집)
 # - User Workload Monitoring(콘솔 Observe), RHOAI 관측성 스택(redhat-ods-monitoring 의 OTel collector), 플랫폼 모니터링

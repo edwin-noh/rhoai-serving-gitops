@@ -1,4 +1,4 @@
-# 프록시형(/v1/chat/completions)에서 NeMo 가 부를 모델: qwen3-4b-instruct (ai/raw/qwen3-4b-instruct.yaml)
+# 프록시형(/v1/chat/completions)에서 NeMo 가 부를 모델: qwen3-4b-instruct (ops/models/raw/qwen3-4b-instruct.yaml)
 # - NeMo 는 요청의 model 이름을 이 base_url 로 보낸다. 에이전트는 config_id pii-qwen3-4b-instruct 과 model qwen3-4b-instruct 을 짝지어 부른다
 # - api_key_env_var: CR spec.env 이름(MAIN_MODEL_API_KEY)과 같아야 한다 (NeMo 전용 SA 토큰). Ops 와 협의 없이 바꾸지 않는다
 models:

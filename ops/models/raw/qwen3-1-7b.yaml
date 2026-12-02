@@ -1,9 +1,9 @@
 # Qwen/Qwen3-1.7B (Apache 2.0) — KServe InferenceService(RawDeployment)
-# 같은 모델을 ai/maas 의 LLMInferenceService(MaaS)로도 띄워 두 방식을 동시에 테스트한다
+# 같은 모델을 ops/models/maas 의 LLMInferenceService(MaaS)로도 띄워 두 방식을 동시에 테스트한다
 # - GPU 1장을 time-slicing 으로 2개로 나눠 쓴다 (openshift-cluster-gitops gpu-operator overlay 의 time-sliced-2)
 # - kanana-1.5-2.1b 는 GA 런타임(vLLM 0.24, transformers 설정 검증)에서 hidden_size/heads 검증 오류로 기동하지 않아 교체했다
-# - 런타임: community(vLLM 0.28.0) 테스트 중. MaaS 쪽(ai/maas)은 GA 런타임(vLLM 0.24) 그대로라 두 버전을 비교할 수 있다
-# AI팀이 관리한다. 허용되는 필드와 규칙은 ai/README.md
+# - 런타임: community(vLLM 0.28.0) 테스트 중. MaaS 쪽(ops/models/maas)은 GA 런타임(vLLM 0.24) 그대로라 두 버전을 비교할 수 있다
+# Ops 가 관리한다 (AI팀은 조회·변경 요청). 허용되는 필드와 규칙은 ops/models/README.md
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:

@@ -1,17 +1,19 @@
-# AI팀: 가드레일 규칙 (NeMo Guardrails)
+# 가드레일 규칙 (NeMo Guardrails)
 
-Argo CD 앱 `kbl-ai-guardrail` 이 이 폴더를 kustomize 로 빌드해 네임스페이스 `kbl-guardrail` 에 **모델별 ConfigMap** 을 만듭니다.
+> Ops 가 관리합니다 (예전 `ai/guardrail`). AI팀은 조회·변경 요청만 합니다.
+
+Argo CD 앱 `kbl-ops-guardrail-rules` 이 이 폴더를 kustomize 로 빌드해 네임스페이스 `kbl-guardrail` 에 **모델별 ConfigMap** 을 만듭니다.
 NeMo 서버(`NemoGuardrails` CR)와 NeMo 가 모델을 부를 때 쓰는 토큰은 Ops팀이 관리합니다 ([../../ops/guardrail/](../../ops/guardrail/README.md)).
 
 ```
-ai/guardrail/
+ops/guardrail-rules/
 ├── kustomization.yaml       모델 하나 = configMapGenerator 항목 하나 (nemo-pii-<모델>)
 ├── rules/pii/config.yaml    PII 규칙 (모든 모델 공용) ← 보통 이것만 고친다
 ├── rules/pii/rails.co       거절 문구 (공용)
 └── models/<모델>.yaml       NeMo 가 부를 모델 주소 (모델별)
 ```
 
-| ConfigMap | config_id | 모델 (`ai/raw`) |
+| ConfigMap | config_id | 모델 (`ops/models/raw`) |
 |---|---|---|
 | `nemo-pii-qwen3-1-7b` | `pii-qwen3-1-7b` (기본) | `qwen3-1-7b` |
 | `nemo-pii-qwen3-4b-instruct` | `pii-qwen3-4b-instruct` | `qwen3-4b-instruct` |
@@ -33,10 +35,10 @@ ai/guardrail/
 ## 규칙 (리뷰에서 확인)
 - ConfigMap 은 `kustomization.yaml` 의 `configMapGenerator` 로만 만든다. 이름은 `nemo-pii-<모델>`(또는 `nemo-rules-*`)이다. 네임스페이스는 `kustomization.yaml` 이 `kbl-guardrail` 로 고정한다.
 - **`kbl-nemo-guardrails-` 로 시작하는 이름은 쓰지 않는다.** operator 가 만드는 ConfigMap(CA 번들 등)이라 Argo CD 가 덮어쓰게 된다.
-- `resources:` 에 다른 리소스나 다른 네임스페이스를 넣지 않는다. AppProject `kbl-ai` 는 `kbl-models`·`kbl-maas` 의 ConfigMap 도 허용하므로(모델 인증 프록시 설정 `<isvc>-kube-rbac-proxy-sar-config` 가 있다) 리뷰에서 막는다.
+- `resources:` 에 다른 리소스나 다른 네임스페이스를 넣지 않는다. AppProject `kbl-ops` 는 모든 네임스페이스·리소스를 허용하므로(`kbl-models` 에는 모델 인증 프록시 설정 `<isvc>-kube-rbac-proxy-sar-config` 가 있다) 리뷰에서 막는다.
 - ConfigMap 은 이 폴더에만 둔다 (`raw/`, `maas/` 에는 두지 않는다).
 - `models/<모델>.yaml`
-  - `model` 은 `ai/raw/<모델>.yaml` 의 `metadata.name` 이다. 런타임이 `--served-model-name={{.Name}}` 이다.
+  - `model` 은 `ops/models/raw/<모델>.yaml` 의 `metadata.name` 이다. 런타임이 `--served-model-name={{.Name}}` 이다.
   - `base_url` 은 `kbl-models` 의 토큰 인증 모델(8443)만 쓴다. NeMo SA 는 `kbl-models` 의 Role `model-caller` 만 갖는다.
   - `api_key_env_var: MAIN_MODEL_API_KEY` 는 CR `spec.env` 와 같아야 하므로 바꾸지 않는다.
 - 토큰·API 키 값(`parameters.api_key`)은 쓰지 않는다 (§1.2.2.1).
@@ -48,13 +50,13 @@ ai/guardrail/
 - 차단 판별은 요청의 `options.output_vars` 와 응답의 `guardrails.output_data` 로 한다 (가드레일 가이드 `00-quickstart.md` 6장).
 
 ## 반영과 확인
-1. 로컬에서 `oc kustomize ai/guardrail` 로 생성 결과를 확인하고 PR 을 올린다. 리뷰를 받아 머지하면 `kbl-ai-guardrail` 이 동기화한다.
+1. 로컬에서 `oc kustomize ops/guardrail-rules` 로 생성 결과를 확인하고 PR 을 올린다. 리뷰를 받아 머지하면 `kbl-ops-guardrail-rules` 이 동기화한다.
 2. ConfigMap 이 바뀌면 operator 가 NeMo 파드를 다시 띄운다. 그동안 호출이 잠시 실패할 수 있다.
-3. 확인 (NeMo 는 토큰 인증이다. `ocp-app-sa` 장기 토큰이 env `TOKEN` 으로 들어 있는 에이전트 파드에서, 또는 Ops 에 요청):
+3. 확인 (NeMo 는 토큰 인증이다. `ocp-app-sa` 로 도는 에이전트 파드나 `kai-workbench` 워크벤치에서 — `TOKEN=$(cat $SA/token)` — 또는 Ops 에 요청):
    ```bash
    SA=/var/run/secrets/kubernetes.io/serviceaccount
    curl -s https://kbl-nemo-guardrails.kbl-guardrail.svc/v1/guardrail/checks --cacert $SA/service-ca.crt \
-     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -H "Authorization: Bearer $(cat $SA/token)" -H 'Content-Type: application/json' \
      -d '{"model":"qwen3-4b-instruct","guardrails":{"config_id":"pii-qwen3-4b-instruct"},"messages":[{"role":"user","content":"주민번호 900101-1234567"}]}' | jq .status
    # "blocked"
    ```

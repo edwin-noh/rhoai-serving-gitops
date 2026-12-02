@@ -1,4 +1,4 @@
-# NeMo Guardrails (네임스페이스, NeMo 전용 SA·토큰, NemoGuardrails CR). 규칙 ConfigMap 은 kbl-ai-guardrail(23) 앱
+# NeMo Guardrails (네임스페이스, NeMo 전용 SA·토큰, NemoGuardrails CR). 규칙 ConfigMap 은 kbl-ops-guardrail-rules(23) 앱
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

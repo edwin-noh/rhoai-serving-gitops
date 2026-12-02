@@ -1,0 +1,23 @@
+# 모델: KServe InferenceService(RawDeployment) 앱 — ops/models/raw → ns kbl-models
+# 21-kbl-ops-models-maas.yaml 과 함께 활성 (GPU time-slicing 2개로 같은 모델을 MaaS/Raw 동시 테스트)
+# 예전 이름 kbl-ai-raw (AppProject kbl-ai). ai/ 를 ops/ 로 합치면서 kbl-ops 로 옮겼다. AI팀은 이 앱을 조회만 한다 (appprojects.yaml role developers)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kbl-ops-models-raw
+  namespace: openshift-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: kbl-ops
+  source:
+    repoURL: https://github.com/edwin-noh/rhoai-serving-gitops.git
+    targetRevision: main
+    path: ops/models/raw
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kbl-models
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: true     # 파일을 지우면 모델도 내린다

@@ -1,0 +1,23 @@
+# 모델: llm-d LLMInferenceService (MaaS 대상) 앱 — ops/models/maas → ns kbl-maas
+# 활성: qwen3-1-7b 를 MaaS(이 앱)와 RawDeployment(22-kbl-ops-models-raw.yaml)로 동시에 테스트한다 (GPU time-slicing 2개).
+# 예전 이름 kbl-ai-maas (AppProject kbl-ai). ai/ 를 ops/ 로 합치면서 kbl-ops 로 옮겼다. AI팀은 이 앱을 조회만 한다 (appprojects.yaml role developers)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kbl-ops-models-maas
+  namespace: openshift-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: kbl-ops
+  source:
+    repoURL: https://github.com/edwin-noh/rhoai-serving-gitops.git
+    targetRevision: main
+    path: ops/models/maas
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kbl-maas
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: true     # 파일을 지우면 모델도 내린다

@@ -1,11 +1,13 @@
 # 외부(클러스터 밖) 호출용 Route: qwen3-1-7b (Ops 관리. 외부에 열 모델만 이 폴더에 파일을 추가한다)
 # - ISVC 라벨 networking.kserve.io/visibility: exposed 대신 Ops 가 Route 를 직접 둔다
-#   (ISVC 는 AI팀 영역 ai/ 이고, 외부 공개 여부는 Ops 가 정한다)
+#   (외부 공개 여부를 ISVC 라벨이 아니라 Route 파일 단위로 리뷰·관리한다)
 # - 연결 대상은 8443(kube-rbac-proxy)뿐이다. 8080(vLLM 직결)에 연결하면 토큰 검증을 건너뛰므로 절대 쓰지 않는다
 #   → 외부에서도 Bearer 토큰(model-caller 권한이 있는 SA 토큰)이 있어야 응답한다
+#   클러스터 밖에는 projected 토큰이 없으므로, 외부 클라이언트용 별도 SA 를 만들고 oc create token <SA> --duration=<기간> 으로 발급해 준다
 # - reencrypt: router 가 *.apps 인증서로 TLS 를 끝내고, 프록시(service CA 서명 인증서)로 다시 TLS 연결한다.
 #   destinationCACertificate 를 비우면 router 가 service CA 를 신뢰한다
 # - router 가 8443 에 닿으려면 ../36-netpol-ingress.yaml 의 router 허용이 필요하다
+#   router 를 열면 NetworkPolicy 로는 출발지를 고를 수 없다 → 출발지 제한은 이 Route 의 ip_whitelist annotation 으로 한다 (아래 예시)
 # - 모델이 Stopped 면 predictor Service 가 없어 503 이다 (모델을 띄우면 자동으로 연결된다)
 # - 설계 기록: ../../../에이전트_모델호출_인증.md
 apiVersion: route.openshift.io/v1
@@ -15,6 +17,13 @@ metadata:
   namespace: kbl-models
   labels:
     kblife.co.kr/exposure: external
+  # 출발지 IP 제한 (선택). 공백으로 구분한 IP·CIDR 에서만 이 Route 에 접속할 수 있다. annotation 이 없으면 모두 허용
+  # - router(HAProxy)가 보는 출발지 IP 기준이다. 앞단 LB 가 SNAT 하면 LB IP 만 보여 효과가 없다
+  #   → IngressController 의 PROXY protocol 등으로 원래 IP 를 전달하는지 사이트에서 먼저 확인한다
+  # - 토큰 인증(8443 kube-rbac-proxy)은 그대로 걸린다. 이 설정은 그 앞단의 네트워크 제한이다
+  # - 허용 밖에서 접속하면 router 가 연결을 끊는다 (모델·프록시까지 가지 않는다)
+  # annotations:
+  #   haproxy.router.openshift.io/ip_whitelist: "10.10.0.0/16 192.168.31.50"
 spec:
   to:
     kind: Service

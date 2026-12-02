@@ -13,7 +13,7 @@ platform/                          클러스터 설정 (Argo CD: kbl-ops-platfor
   hardwareprofile-gpu-2x.yaml      HardwareProfile gpu-2x (tensor parallel)
   registry-ca.yaml                 Nexus CA (ConfigMap + image.config additionalTrustedCA)
   rbac-ai.yaml                     AI팀 HardwareProfile 조회 권한 (redhat-ods-applications), 워크벤치 ClusterRole
-  rbac-ai-monitoring.yaml          AI 개발자·AI admin cluster-monitoring-view + monitoring-rules-view (콘솔 Observe)
+  rbac-ai-monitoring.yaml          AI 개발자 cluster-monitoring-view + monitoring-rules-view (콘솔 Observe), kbl-observability Perses 대시보드 조회
   rbac-ops.yaml                    ai-ops(kbl-ai-ops) cluster-admin
   rbac-self-provisioner.yaml       프로젝트 생성은 kbl-ai-ops 만 (OpenShift 기본 self-provisioners 덮어씀)
   mirror/imageset-config.yaml      oc-mirror 입력 파일 (동기화 대상 아님)
@@ -28,14 +28,18 @@ kbl-models/                        모델 네임스페이스 (Argo CD: kbl-ops-k
   50-model-callers.yaml            Role model-caller, playground-caller SA·토큰
   network/allow-<ns>-<대상>.yaml   허용 대상별 NetworkPolicy, 접근 가능한 모델 목록 (AI팀 요청)
   runtimes/vllm-<등급>-<버전>.yaml
-guardrail/                         NeMo Guardrails (Argo CD: kbl-ops-guardrail) — 규칙 ConfigMap(모델별 nemo-pii-<모델>)은 ai/guardrail (kbl-ai-guardrail)
+models/raw/                        KServe InferenceService (Argo CD: kbl-ops-models-raw, prune 켬) — 예전 ai/raw
+models/maas/                       llm-d LLMInferenceService (Argo CD: kbl-ops-models-maas, prune 켬) — 예전 ai/maas
+models/CATALOG.md, README.md       모델 카탈로그(scripts/model-catalog.py), 모델 규칙
+guardrail-rules/                   가드레일 규칙 ConfigMap nemo-pii-<모델> (Argo CD: kbl-ops-guardrail-rules) — 예전 ai/guardrail
+guardrail/                         NeMo Guardrails (Argo CD: kbl-ops-guardrail) — 규칙 ConfigMap 은 guardrail-rules/
   00-namespace.yaml                kbl-guardrail (model-consumer 라벨: NeMo → kbl-models 8443)
   10-serviceaccount.yaml           nemo-guardrails-sa + 토큰 Secret (NeMo → 모델)
   30-nemoguardrails.yaml           NemoGuardrails CR (enable-auth, 모델별 config pii-<모델>, env MAIN_MODEL_API_KEY)
 gitops/
   appprojects.yaml                 AppProject kbl-ops, kbl-ai (직접 oc apply)
   root-application.yaml            app-of-apps 루트 kbl-root (직접 oc apply)
-  apps/                            Application 3개 (sync-wave 0 → 1 → 2)
+  apps/                            Application 목록 (sync-wave 0 → 1 → 2 → 3)
 network-isolation/                 네트워크 격리 설계 설명, verify.sh
 ```
 
@@ -55,7 +59,7 @@ oc apply --dry-run=server -f ops/platform/
 # 4. 프로젝트와 루트 Application
 oc apply -f ops/gitops/appprojects.yaml
 oc apply -f ops/gitops/root-application.yaml
-#    kbl-root 가 kbl-ops-platform(wave 0) → kbl-ops-kbl-models·kbl-ops-kbl-maas(wave 1) → kbl-ai-raw·kbl-ai-maas(wave 2) → kbl-ops-maas-policy(wave 3) 순서로 만든다. GPU 1장은 time-slicing 2개로 나눠 raw/maas 가 하나씩 쓴다.
+#    kbl-root 가 kbl-ops-platform(wave 0) → kbl-ops-kbl-models·kbl-ops-kbl-maas(wave 1) → kbl-ops-models-raw·kbl-ops-models-maas·kbl-ops-guardrail-rules(wave 2) → kbl-ops-maas-policy(wave 3) 순서로 만든다. GPU 1장은 time-slicing 2개로 나눠 raw/maas 가 하나씩 쓴다.
 #    kbl-ops-platform 은 자동 동기화가 아니므로 내용을 확인하고 직접 Sync 한다
 
 # 5. kbl-models 가 생기면 pull secret (모델 파드는 secret 이 생길 때까지 ImagePullBackOff 로 기다린다)
@@ -117,7 +121,7 @@ skopeo copy --all docker://registry.redhat.io/rhaiis/vllm-cuda-rhel9@sha256:<dig
 - community(커뮤니티 vLLM) 런타임은 `runtimes/vllm-community-0-28-0.yaml` 을 기준으로 만듭니다. 임의 UID 대응
   (`HOME`/`XDG_CACHE_HOME`/`HF_HOME` → `/tmp`), `/dev/shm`, `autoSelect: false` 가 GA 런타임과 다릅니다.
   노드 NVIDIA 드라이버가 이미지의 CUDA 버전을 지원하는지 먼저 확인합니다
-- 모든 런타임에 `/dev/shm`(Memory emptyDir)을 둡니다. AI팀이 어떤 HardwareProfile(gpu-2x 의 tensor parallel 포함)과
+- 모든 런타임에 `/dev/shm`(Memory emptyDir)을 둡니다. 모델이 어떤 HardwareProfile(gpu-2x 의 tensor parallel 포함)과
   조합해도 동작해야 하기 때문입니다
 - 런타임 삭제는 자동 prune 하지 않습니다. 쓰는 모델이 없는지 확인하고 `oc delete servingruntime -n kbl-models <이름>`
 
@@ -138,11 +142,11 @@ skopeo copy --all docker://registry.redhat.io/rhaiis/vllm-cuda-rhel9@sha256:<dig
 
 ### 가드레일 (NeMo Guardrails)
 
-NeMo 서버·인증은 `guardrail/`(Ops), 규칙 ConfigMap 은 `../ai/guardrail/`(AI팀, PR 리뷰). 인증 구조·확인·토큰 교체: [guardrail/README.md](guardrail/README.md)
+NeMo 서버·인증은 `guardrail/`(Ops), 규칙 ConfigMap 은 `guardrail-rules/`(AI팀, PR 리뷰). 인증 구조·확인·토큰 교체: [guardrail/README.md](guardrail/README.md)
 
 - 모델 추가·새 config(config_id) 요청: AI팀 ConfigMap 이 머지된 뒤 `guardrail/30-nemoguardrails.yaml` 의 `nemoConfigs` 에 추가
 - 에이전트의 가드레일 호출 권한: `agent/<ns>.yaml` 에 `kbl-guardrail` view RoleBinding (예: `agent/kai-agent.yaml` (5), 에이전트 공통 SA `ocp-app-sa`)
-- AI팀 규칙 PR 리뷰: ConfigMap 이름·네임스페이스를 확인한다 ([../ai/guardrail/README.md](../ai/guardrail/README.md#규칙))
+- AI팀 규칙 PR 리뷰: ConfigMap 이름·네임스페이스를 확인한다 ([guardrail-rules/README.md](guardrail-rules/README.md#규칙))
 
 ### GPU quota
 

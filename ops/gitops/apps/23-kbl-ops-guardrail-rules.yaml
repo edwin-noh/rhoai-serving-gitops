@@ -1,0 +1,23 @@
+# 가드레일 규칙(ConfigMap) 앱 — ops/guardrail-rules → ns kbl-guardrail
+# - NeMo 서버(CR)는 앱 kbl-ops-guardrail(13). CR 의 nemoConfigs[].configMaps 가 이 폴더의 ConfigMap 을 이름으로 참조한다
+# - 예전 이름 kbl-ai-guardrail (AppProject kbl-ai). ai/ 를 ops/ 로 합치면서 kbl-ops 로 옮겼다. AI팀은 이 앱을 조회만 한다
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kbl-ops-guardrail-rules
+  namespace: openshift-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: kbl-ops
+  source:
+    repoURL: https://github.com/edwin-noh/rhoai-serving-gitops.git
+    targetRevision: main
+    path: ops/guardrail-rules
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kbl-guardrail
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false    # CR 이 참조하는 ConfigMap 이 지워지면 NeMo 가 뜨지 못한다. 규칙 폐기는 CR 에서 먼저 뺀다

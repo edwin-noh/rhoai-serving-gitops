@@ -5,7 +5,7 @@ metadata:
   name: qwen3-1-7b
   namespace: kbl-maas
   annotations:
-    # LLMInferenceService(AI팀 앱 21-kbl-ai-maas)가 먼저 있어야 한다
+    # LLMInferenceService(앱 21-kbl-ops-models-maas)가 먼저 있어야 한다
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
   modelRef:

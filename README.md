@@ -1,7 +1,7 @@
 # KB Life AI 모델 서빙 GitOps (RHOAI 3.5)
 
 RHOAI 3.5 위에서 LLM 을 **두 가지 방식(KServe RawDeployment, llm-d + MaaS)으로 함께** 서빙하는 구조와,
-운영팀(ai-ops)·AI admin·AI 개발자(에이전트 개발자)가 각자 무엇을 하고, 모델을 어떻게 호출하며,
+운영팀(ai-ops)·AI 개발자(에이전트 개발자)가 각자 무엇을 하고, 모델을 어떻게 호출하며,
 무엇을 바꾸면 배포된 모델에 어떤 일이 일어나는지 설명한다.
 
 ---
@@ -11,8 +11,8 @@ RHOAI 3.5 위에서 LLM 을 **두 가지 방식(KServe RawDeployment, llm-d + Ma
 | 원칙 | 의미 | 왜 |
 |---|---|---|
 | **Git 이 유일한 변경 경로** | 변경 사항을 Git 에 커밋하고, 클러스터 반영은 Argo CD 만 한다 | 변경 이력·리뷰·롤백이 Git 에 남는다. 오픈시프트에서 직접 바꾼 것은 Argo CD 가 되돌린다(selfHeal) |
-| **폴더(또는 repo) = 책임** | `ops/` 는 운영팀(ai-ops), `ai/` 는 AI팀 | 역할에 따라 폴더(repo) 구분 |
-| **ArgoCD 권한 제어** | Argo CD AppProject가 AI팀 폴더의 허용 리소스를 제한 + 클러스터 RBAC은 AI팀에 조회(view)만 | AI팀이 네트워크·권한·런타임을 바꿀 수 없음 |
+| **저장소는 운영팀 하나** | 모든 매니페스트는 `ops/` 에 있고 운영팀(ai-ops)만 커밋한다. AI팀은 저장소·Argo CD 모델 앱 조회만 하고 변경은 요청한다 | 고객 요청 (예전 `ai/` 폴더·AppProject `kbl-ai` 를 합쳤다) |
+| **AI팀 클러스터 권한은 조회** | 지정 네임스페이스 view + `kai-workbench` 워크벤치만 | AI팀이 모델·네트워크·권한·런타임을 직접 바꿀 수 없음 |
 | **용도로 서빙 방식 구분** | **Raw**: 클러스터 안 에이전트 전용, SA 토큰 / **MaaS**: 클러스터 안팎, API 키 + 토큰 한도 | 내부 호출은 단순·저지연으로, 사용자·외부 호출은 사용량 통제와 함께 |
 | **이름·digest 고정** | 런타임 `vllm-<등급>-<버전>`, 이미지·모델은 `@sha256:` | 무엇이 떠 있는지 정확히 식별, 검사한 이미지 그대로 배포 |
 | **모델 접근은 정책으로** | Raw: 호출자 등록(`ops/agent`) / MaaS: 그룹별 구독·인가(`ops/maas-policy`) | "누가 어떤 모델을 얼마나" 를 운영팀이 Git 으로 관리 |
@@ -24,39 +24,36 @@ RHOAI 3.5 위에서 LLM 을 **두 가지 방식(KServe RawDeployment, llm-d + Ma
 ```mermaid
 flowchart LR
   subgraph GIT["Git (rhoai-serving-gitops)"]
-    OPS["ops/<br/>운영팀"]
-    AIR["ai/raw/<br/>AI팀 · InferenceService"]
-    AIM["ai/maas/<br/>AI팀 · LLMInferenceService"]
+    OPS["ops/<br/>플랫폼·정책"]
+    AIR["ops/models/raw/<br/>InferenceService"]
+    AIM["ops/models/maas/<br/>LLMInferenceService"]
   end
   subgraph ARGO["Argo CD (openshift-gitops)"]
-    POPS["AppProject kbl-ops<br/>클러스터 전체"]
-    PAI["AppProject kbl-ai<br/>InferenceService · LLMInferenceService 만"]
+    POPS["AppProject kbl-ops<br/>모든 앱 (운영팀 커밋·Sync, AI팀은 모델 앱 조회)"]
   end
   subgraph OCP["OpenShift / RHOAI 3.5"]
     PLAT["클러스터 범위<br/>Group · RBAC · HardwareProfile"]
     MOD["ns kbl-models (Raw)<br/>ISVC · ServingRuntime<br/>격리 정책 · 호출 Role"]
     MAAS["ns kbl-maas (MaaS)<br/>LLMISVC · LLMInferenceServiceConfig<br/>MaaSModelRef · 격리 정책"]
     POL["ns models-as-a-service<br/>MaaSSubscription · MaaSAuthPolicy"]
-    CON["에이전트 ns (kai-agent)<br/>consumer 라벨 · SA · 워크벤치"]
+    CON["에이전트 ns kai-agent (앱 · ocp-app-sa)<br/>kai-workbench (개발자 워크벤치)"]
   end
   OPS --> POPS
-  AIR --> PAI
-  AIM --> PAI
+  AIR --> POPS
+  AIM --> POPS
   POPS --> PLAT & MOD & MAAS & POL & CON
-  PAI -->|모델만| MOD
-  PAI -->|모델만| MAAS
 ```
 
 ### 폴더
 
 ```
 rhoai-serving-gitops/
-├── ai/                         AI팀 (문서: ai/README.md)
-│   ├── raw/                    KServe InferenceService (RawDeployment, 토큰 인증)  → ns kbl-models
-│   ├── maas/                   llm-d LLMInferenceService (MaaS 로 노출)          → ns kbl-maas
-│   ├── guardrail/              NeMo Guardrails 규칙 ConfigMap                     → ns kbl-guardrail
-│   └── CATALOG.md              에이전트 개발자용 Raw 모델 목록 (scripts/model-catalog.py 로 생성)
-├── ops/                        운영팀 (문서: ops/README.md)
+├── ops/                        운영팀만 커밋, AI팀은 조회 (문서: ops/README.md)
+│   ├── models/                 모델 (문서: ops/models/README.md)
+│   │   ├── raw/                KServe InferenceService (RawDeployment, 토큰 인증)  → ns kbl-models
+│   │   ├── maas/               llm-d LLMInferenceService (MaaS 로 노출)          → ns kbl-maas
+│   │   └── CATALOG.md          에이전트 개발자용 Raw 모델 목록 (scripts/model-catalog.py 로 생성)
+│   ├── guardrail-rules/        NeMo Guardrails 규칙 ConfigMap                     → ns kbl-guardrail
 │   ├── gitops/                 Argo CD AppProject · app-of-apps (apps/)
 │   ├── platform/               클러스터 범위: Group(사용자), RBAC(cluster-admin·AI 모니터링·워크벤치 롤, 프로젝트 생성 제한), HardwareProfile
 │   ├── kbl-models/             Raw 네임스페이스: NetworkPolicy 3개, RBAC(AI 개발자 view), ServingRuntime, 호출 Role
@@ -67,7 +64,7 @@ rhoai-serving-gitops/
 │   ├── mig/                    GPU MIG 구성 (비활성, 구조만)
 │   └── network-isolation/      격리 설명·검증 스크립트
 ├── examples/                   에이전트팀용 호출 예시 (동기화 안 함)
-├── scripts/model-catalog.py    ai/CATALOG.md 생성
+├── scripts/model-catalog.py    ops/models/CATALOG.md 생성
 └── LABELS-ANNOTATIONS.md       라벨·annotation 출처
 ```
 
@@ -81,44 +78,43 @@ rhoai-serving-gitops/
 | `kbl-ops-kbl-maas` | 1 | kbl-ops | `ops/kbl-maas` | 자동, selfHeal, prune 끔 | 활성 |
 | `kbl-ops-agent` | 1 | kbl-ops | `ops/agent` | 자동, selfHeal, prune 끔 | 활성 |
 | `kbl-ops-guardrail` | 1 | kbl-ops | `ops/guardrail` | 자동, selfHeal, prune 끔 | 활성 |
-| `kbl-ai-raw` | 2 | kbl-ai | `ai/raw` | 자동, selfHeal, **prune 켬** (파일 삭제 = 모델 내림) | 활성 |
-| `kbl-ai-maas` | 2 | kbl-ai | `ai/maas` | 자동, selfHeal, **prune 켬** | 활성 |
-| `kbl-ai-guardrail` | 2 | kbl-ai | `ai/guardrail` | 자동, selfHeal, prune 끔 (CR 이 참조하는 규칙을 지우면 NeMo 가 못 뜬다) | 활성 |
+| `kbl-ops-models-raw` | 2 | kbl-ops | `ops/models/raw` | 자동, selfHeal, **prune 켬** (파일 삭제 = 모델 내림) | 활성 |
+| `kbl-ops-models-maas` | 2 | kbl-ops | `ops/models/maas` | 자동, selfHeal, **prune 켬** | 활성 |
+| `kbl-ops-guardrail-rules` | 2 | kbl-ops | `ops/guardrail-rules` | 자동, selfHeal, prune 끔 (CR 이 참조하는 규칙을 지우면 NeMo 가 못 뜬다) | 활성 |
 | `kbl-ops-maas-policy` | 3 | kbl-ops | `ops/maas-policy` | 자동, selfHeal, prune 켬 | 활성 |
 
-AppProject(`ops/gitops/appprojects.yaml`)는 Argo 가 관리하지 않으므로 바꾸면 `oc apply -f` 로 직접 적용한다.
+AppProject(`ops/gitops/appprojects.yaml`)는 Argo 가 관리하지 않으므로 바꾸면 `oc apply -f` 로 직접 적용한다. 프로젝트는 `kbl-ops` 하나이고, AI팀은 role `developers` 로 wave 2 앱 3개만 조회한다.
+(예전 앱 이름 `kbl-ai-raw`·`kbl-ai-maas`·`kbl-ai-guardrail`, 프로젝트 `kbl-ai`)
 
 ---
 
 ## 3. 사용자와 역할
 
-사용자는 **그룹 3개**로 나눈다 (`ops/platform/groups.yaml`, KB Life 에서는 AD 그룹 동기화). Git·Argo CD 는 Ops(`ops/`, `kbl-ops`)와 AI(`ai/`, `kbl-ai`) 두 갈래다.
+사용자는 **그룹 2개**로 나눈다 (`ops/platform/groups.yaml`, KB Life 에서는 AD 그룹 동기화). AI admin 그룹(`kbl-ai-admins`)은 없앴다. Git·Argo CD 는 운영팀(`ops/`, `kbl-ops`) 한 갈래다.
 
 | 그룹 | 역할 | 쿠버네티스 권한 | 그 밖의 권한 |
 |---|---|---|---|
-| `kbl-ai-ops` | 운영팀 (클러스터 어드민) | `cluster-admin` (`ops/platform/rbac-ops.yaml`). 변경은 Git → Argo CD | Argo CD `kbl-ops` 전체 + `kbl-ai` 조회/Sync, 대시보드 `adminGroups` |
-| `kbl-ai-admins` | AI admin | `kbl-ai-developers` 와 같다. **프로젝트 생성·Gen AI playground 불가** | Argo CD `kbl-ai` 조회/**Sync**, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
-| `kbl-ai-developers` | AI 개발자 (에이전트 개발자) | **`kai-agent`·`kbl-models`·`kbl-maas` `view`** + OpenShift 콘솔 모니터링(`cluster-monitoring-view`, `monitoring-rules-view`, `ops/platform/rbac-ai-monitoring.yaml`), **`kai-agent` 에서 워크벤치**(ClusterRole `kbl-ai-workbench`), HardwareProfile 조회. **프로젝트 생성 불가** | Argo CD `kbl-ai` 조회, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
+| `kbl-ai-ops` | 운영팀 (클러스터 어드민) | `cluster-admin` (`ops/platform/rbac-ops.yaml`). 변경은 Git → Argo CD | 저장소 커밋, Argo CD `kbl-ops` 전체, 대시보드 `adminGroups` |
+| `kbl-ai-developers` | AI 개발자 (에이전트 개발자) | **`kai-agent`·`kai-workbench`·`kbl-models`·`kbl-maas` `view`** + OpenShift 콘솔 모니터링(`cluster-monitoring-view`, `monitoring-rules-view`, `ops/platform/rbac-ai-monitoring.yaml`), **`kai-workbench` 에서 워크벤치**(ClusterRole `kbl-ai-workbench`), HardwareProfile 조회. **프로젝트 생성 불가** | Git 저장소 조회(Git 서버 권한), Argo CD 모델·가드레일 규칙 앱 조회, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
 
-- OpenShift Group 은 중첩이 안 된다. developers 권한을 주는 곳(RoleBinding, `MaaSSubscription`·`MaaSAuthPolicy`, Auth `allowedGroups`, AppProject role)에는 항상 `kbl-ai-admins` 도 함께 넣는다. Argo CD `kbl-ai` 는 예외로 admins 가 Sync 까지 하는 별도 role(`admins`)이다
-- 조회는 `kai-agent`·`kbl-models`·`kbl-maas` 의 `view`(RoleBinding `kbl-ai-developers-view`)뿐이다. 다른 네임스페이스(kbl-eval 포함)는 볼 수 없다. 메트릭은 콘솔 Observe 에서 모든 네임스페이스 범위로 본다
+- 조회는 `kai-agent`·`kai-workbench`·`kbl-models`·`kbl-maas` 의 `view`(RoleBinding `kbl-ai-developers-view`)뿐이다. 다른 네임스페이스(kbl-eval 포함)는 볼 수 없다. 메트릭은 콘솔 Observe 에서 모든 네임스페이스 범위로 본다
 - `kbl-models` 의 `view` 에 InferenceService 조회가 들어 있으면 개인 OpenShift 토큰도 Raw 모델 인가(ISVC get)를 통과한다. 출발지는 NetworkPolicy 로 제한되고, 에이전트 앱 호출 신원은 `ocp-app-sa` 다
-- 모니터링: OpenShift 콘솔 Observe(Metrics, Dashboards, Alerts)를 모든 네임스페이스 범위로 본다. RHOAI 대시보드의 관리자 전용 탭(LLM Traffic/Performance/Utilization, Usage, Cluster)은 RBAC 로 열리지 않는다 (Auth `adminGroups` 대상)
+- 모니터링: OpenShift 콘솔 Observe(Metrics, Dashboards, Alerts)를 모든 네임스페이스 범위로 본다. OpenShift 콘솔의 Perses 대시보드는 `kbl-observability` 것만 본다(`persesdashboard-viewer-role`·`persesdatasource-viewer-role`). RHOAI 대시보드의 관리자 전용 탭(LLM Traffic/Performance/Utilization, Usage, Cluster)은 RBAC 로 열리지 않는다 (Auth `adminGroups` 대상)
 - 프로젝트 생성: OpenShift 기본 `self-provisioners`(로그인한 모든 사용자)를 덮어써 `kbl-ai-ops` 만 허용 (`ops/platform/rbac-self-provisioner.yaml`, autoupdate false)
 - AI 개발자의 워크벤치 롤은 Notebook·PVC·Secret·ConfigMap 만 쓸 수 있다. Deployment/Pod 직접 생성, NetworkPolicy·RoleBinding 변경 불가 (PoC 확인)
 - 대시보드는 프로젝트 화면을 그릴 때 사용자 권한으로 런타임·ISVC·프로파일·이미지 등을 읽는다. 지정 프로젝트에 `view` 가 없으면 "Create workbench" 가 막힌다 (audit 로그로 확인)
-- AI팀은 클러스터에서 모델을 직접 수정할 수 없다 (PoC 확인: `patch inferenceservice` → 거부). 바꾸려면 Git 에 커밋한다
-- 테스트 클러스터 사용자: htpasswd `ops`(kbl-ai-ops), `ai-admin`(kbl-ai-admins, Auth `allowedGroups` 반영 전까지 developers 에도 둔다), `ai`(kbl-ai-developers)
+- AI팀은 클러스터에서 모델을 직접 수정할 수 없고(PoC 확인: `patch inferenceservice` → 거부), Git 에도 커밋하지 않는다. 변경은 운영팀에 요청한다
+- 테스트 클러스터 사용자: htpasswd `ops`(kbl-ai-ops), `ai-admin`·`ai`(kbl-ai-developers — ai-admin 도 이제 개발자와 같은 권한)
 
-| | 운영팀 (`kbl-ai-ops`) | AI팀 (`kbl-ai-admins`, `kbl-ai-developers`) |
+| | 운영팀 (`kbl-ai-ops`) | AI팀 (`kbl-ai-developers`) |
 |---|---|---|
-| Git | `ops/` | `ai/raw/`, `ai/maas/`, `ai/guardrail/` (가드레일 규칙) |
-| 하는 일 | 네임스페이스·격리, vLLM 런타임, 사용자·그룹, 에이전트 ns 등록, MaaS 게시·인가·토큰 한도, GPU quota | 모델 배포·파라미터 조정, 에이전트 개발, [모델 카탈로그](ai/CATALOG.md) |
+| Git | `ops/` 전체 커밋 (모델 `ops/models/`, 가드레일 규칙 `ops/guardrail-rules/` 포함) | 조회만 |
+| 하는 일 | 네임스페이스·격리, vLLM 런타임, 사용자·그룹, 에이전트 ns 등록, MaaS 게시·인가·토큰 한도, GPU quota, **모델 배포·파라미터 조정(AI팀 요청)** | 에이전트 개발, 모델 추가·변경 요청, [모델 카탈로그](ops/models/CATALOG.md) 확인 |
 | 레지스트리(Nexus) | `vllm-*` push, `models-validated` push(승인) | `models-community` push |
-| 요청 | ← 런타임 추가, 다른 네임스페이스 접근, GPU quota, 에이전트 ns 등록 | |
+| 요청 | ← 모델·가드레일 규칙 변경, 런타임 추가, 다른 네임스페이스 접근, GPU quota, 에이전트 ns 등록 | |
 
-AI팀이 ISVC 를 직접 수정하므로, ISVC 에서 쓰지 않을 필드(`model.image`, 커스텀 컨테이너, SA 변경, 외부 Route 등)는
-리뷰에서 확인한다. 목록은 [ai/README.md](ai/README.md#규칙) 에 있다.
+운영팀이 모델을 커밋할 때도 ISVC 에서 쓰지 않을 필드(`model.image`, 커스텀 컨테이너, SA 변경, 외부 Route 라벨 등)는
+리뷰에서 확인한다. 목록은 [ops/models/README.md](ops/models/README.md#규칙) 에 있다.
 
 ---
 
@@ -127,7 +123,7 @@ AI팀이 ISVC 를 직접 수정하므로, ISVC 에서 쓰지 않을 필드(`mode
 | | **Raw** (KServe InferenceService) | **MaaS** (llm-d LLMInferenceService) |
 |---|---|---|
 | 용도 | 클러스터 **안**의 에이전트·서비스가 직접 호출 | 사용자·외부 에이전트·여러 팀 공용. 사용량 통제 필요 |
-| Git (AI팀) | `ai/raw/<모델>.yaml` | `ai/maas/<모델>.yaml` |
+| Git (운영팀) | `ops/models/raw/<모델>.yaml` | `ops/models/maas/<모델>.yaml` |
 | 네임스페이스 | `kbl-models` | `kbl-maas` |
 | vLLM 런타임 (Ops) | `ServingRuntime` `ops/kbl-models/runtimes/vllm-ga-3-5-2.yaml` | `LLMInferenceServiceConfig` `ops/kbl-maas/runtimes/vllm-ga-3-5-2.yaml` (같은 이미지 digest) |
 | 호출 주소 | `https://<모델>-predictor.kbl-models.svc:8443/v1` | `https://maas.<apps 도메인>/v1` |
@@ -137,7 +133,7 @@ AI팀이 ISVC 를 직접 수정하므로, ISVC 에서 쓰지 않을 필드(`mode
 | 클러스터 밖 호출 | 불가 (Route 없음) | 가능 |
 | 근거 | 대시보드에 "Legacy deployment" 로 표시되지만 지원 (Release notes RHOAIENG-85220), 토큰 인증: Deploying models §2.9 | MaaS 는 LLMInferenceService 만 지원 (Govern LLM access with MaaS §1.10) |
 
-**같은 모델을 두 방식으로 함께 서빙할 수 있다** (PoC 확인: `qwen3-1-7b`). `ai/raw/` 와 `ai/maas/` 에 각각 파일을 두면 서로 다른
+**같은 모델을 두 방식으로 함께 서빙할 수 있다** (PoC 확인: `qwen3-1-7b`). `ops/models/raw/` 와 `ops/models/maas/` 에 각각 파일을 두면 서로 다른
 네임스페이스에 별도 파드로 뜬다(GPU 를 각각 쓴다). 같은 모델·vLLM 이미지라 응답은 같고, 호출 경로·인증·통제만 다르다.
 
 | 이런 경우 | 선택 |
@@ -172,7 +168,7 @@ flowchart LR
   subgraph OPSR["운영팀 런타임 (ops/*/runtimes)"]
     RT["vllm-{등급}-{버전}<br/>label kblife.co.kr/runtime-tier<br/>annotation opendatahub.io/runtime-version<br/>image @sha256 ← vllm-{등급} repo"]
   end
-  subgraph AIM["AI팀 모델 (ai/raw, ai/maas)"]
+  subgraph AIM["모델 (ops/models/raw, ops/models/maas)"]
     MD["label kblife.co.kr/runtime-tier · kblife.co.kr/model-source<br/>runtime / baseRefs = vllm-{등급}-{버전}<br/>storageUri / model.uri @sha256 ← models-{출처} repo"]
   end
   VGA & VFA & VCO --> RT
@@ -197,7 +193,7 @@ flowchart LR
 
 - 자체 annotation `kblife.co.kr/support-status`(supported/unsupported)가 남아 있다. 공식 키와 의미가 달라 정리 대상이다
   ([LABELS-ANNOTATIONS.md](LABELS-ANNOTATIONS.md) 권고): GA·Community 는 제거, Fast 런타임을 추가할 때 공식 annotation 3개를 붙인다
-- 새 vLLM 버전 = **새 런타임 파일 추가** (기존 런타임 수정 금지 — 그 런타임을 쓰는 모델이 모두 재기동된다). 모델은 AI팀이 하나씩 옮긴다
+- 새 vLLM 버전 = **새 런타임 파일 추가** (기존 런타임 수정 금지 — 그 런타임을 쓰는 모델이 모두 재기동된다). 모델은 운영팀이 하나씩 옮긴다(AI팀과 일정 협의)
 - 등급 변경(예: fast → ga) = 모델 파일에서 `runtime`(또는 `baseRefs`)과 `kblife.co.kr/runtime-tier` 를 **한 커밋**에 함께 바꾼다. 엔드포인트는 그대로
 
 ### 5.2 모델 출처: validated / community (AI팀 + 승인자)
@@ -210,7 +206,7 @@ flowchart LR
 - `runtime-tier: community`(커뮤니티 vLLM 런타임)와 `model-source: community`(커뮤니티 모델)는 다른 라벨이다
 - 모델 파일의 `storageUri`(Raw) / `model.uri`(MaaS) repo 와 `kblife.co.kr/model-source` 가 **일치**해야 한다 (PR 리뷰에서 확인)
 - 승격(community → validated): 승인자가 이미지를 `models-validated` 로 **digest 그대로 복사** (`skopeo copy --preserve-digests`) →
-  AI팀이 `storageUri` repo 와 라벨을 한 커밋으로 변경. digest 가 같으므로 검사한 모델 그대로다
+  운영팀이 `storageUri` repo 와 라벨을 한 커밋으로 변경. digest 가 같으므로 검사한 모델 그대로다
 - 모델 이미지는 `hf-modelcar`(검사 게이트 통과 시에만 빌드)로 만들고 push 시 출력되는 digest 를 쓴다
 - Model Registry 는 하나만 두고 custom property(출처, 검증 상태, 런타임 등급)로 구분한다. 출처·라이선스 값은 `MODEL_INFO.json` 에서 가져온다
 
@@ -283,7 +279,7 @@ kubelet 프로브와 `oc port-forward` 는 NetworkPolicy 영향을 받지 않는
 
 모델 이미지(ModelCar)·vLLM 이미지는 **노드(kubelet)** 가 받으므로 파드 egress 가 필요 없다.
 
-**Gen AI playground (예외 허용)**: `kbl-models` 안에서만 모델을 부른다. AI 개발자·AI admin 에게는 playground 생성 권한이 없다 (ai-ops 만).
+**Gen AI playground (예외 허용)**: `kbl-models` 안에서만 모델을 부른다. AI 개발자에게는 playground 생성 권한이 없다 (ai-ops 만).
 모델 엔드포인트 등록: Gen AI studio → AI asset endpoints → Create endpoint 에
 `https://<모델>-predictor.kbl-models.svc.cluster.local:8443/v1` + Secret `playground-caller-token` 의 token.
 
@@ -358,7 +354,7 @@ client.chat.completions.create(model="qwen3-1-7b", messages=[...],
 ```
 
 예시 매니페스트: [examples/agent-client.yaml](examples/agent-client.yaml) (egress NetworkPolicy, API 키 Secret, 두 경로 호출 Job), Python: [examples/README.md](examples/README.md).
-모델 이름·엔드포인트는 [모델 카탈로그](ai/CATALOG.md)(ISVC 파일에서 `scripts/model-catalog.py` 로 생성)에서 확인한다.
+모델 이름·엔드포인트는 [모델 카탈로그](ops/models/CATALOG.md)(ISVC 파일에서 `scripts/model-catalog.py` 로 생성)에서 확인한다.
 
 ### 6.3 클러스터 밖의 에이전트가 MaaS gateway 를 거쳐 호출할 때
 
@@ -409,7 +405,7 @@ curl https://maas.<apps 도메인>/v1/chat/completions \
 
 ## 7. 모니터링
 
-| 화면 | AI 개발자·AI admin | 운영팀(cluster-admin) |
+| 화면 | AI 개발자 | 운영팀(cluster-admin) |
 |---|---|---|
 | RHOAI 대시보드 Observe & monitor → **Models** | ✅ 접근 가능한 프로젝트로 필터 | ✅ 전체 |
 | Observe & monitor → **LLM Traffic / Performance / Utilization**, **Usage**(MaaS), **Cluster** | ❌ | ✅ |
@@ -418,20 +414,20 @@ curl https://maas.<apps 도메인>/v1/chat/completions \
 - RHOAI 3.5.3 operator 는 LLM·Usage·Cluster 탭의 Perses 대시보드를 관리자용(`*-admin`, 클러스터 전체 메트릭)으로만 배포한다.
   Models 탭만 일반 사용자용(테넌시, 네임스페이스 범위)이 있다. RBAC 로 열 수 없다 (*Managing OpenShift AI* 12.2)
 - llm-d 메트릭은 user workload monitoring 으로도 수집된다(PodMonitor `kserve-llm-isvc-vllm-engine`) → OpenShift 콘솔에서
-  `vllm:num_requests_running`, `vllm:e2e_request_latency_seconds_bucket` 등으로 조회. 쿼리 예시는 [ai/README.md](ai/README.md#모니터링)
+  `vllm:num_requests_running`, `vllm:e2e_request_latency_seconds_bucket` 등으로 조회. 쿼리 예시는 [ops/models/README.md](ops/models/README.md#모니터링)
 
 ---
 
-## 8. AI팀이 바꾸면 배포된 모델에 일어나는 일
+## 8. 모델 매니페스트를 바꾸면 배포된 모델에 일어나는 일
 
 ### 8.1 공통 흐름
 
 ```mermaid
 sequenceDiagram
-  actor AI as AI팀
-  participant Git as Git (ai/raw 또는 ai/maas)
-  actor Ops as 운영팀(리뷰)
-  participant Argo as Argo CD (kbl-ai-raw / kbl-ai-maas)
+  actor AI as AI팀(요청)
+  participant Git as Git (ops/models/raw 또는 ops/models/maas)
+  actor Ops as 운영팀(커밋)
+  participant Argo as Argo CD (kbl-ops-models-raw / kbl-ops-models-maas)
   participant Ctl as 컨트롤러 (KServe / llmisvc)
   participant Pod as 모델 파드
   AI->>Git: PR (예: --max-model-len 변경)
@@ -443,9 +439,9 @@ sequenceDiagram
   Note over AI,Pod: 대시보드·oc 로 직접 바꾼 값은 selfHeal 이 Git 값으로 되돌린다
 ```
 
-### 8.2 Raw (`ai/raw/<모델>.yaml` → `kbl-models`)
+### 8.2 Raw (`ops/models/raw/<모델>.yaml` → `kbl-models`)
 
-| AI팀 변경 | 배포된 모델에 일어나는 일 | 호출자 영향 |
+| 변경 | 배포된 모델에 일어나는 일 | 호출자 영향 |
 |---|---|---|
 | `args` (`--max-model-len`, `--tool-call-parser` …), `env` | **파드 재기동**. `deploymentStrategy: Recreate` 라 기존 파드를 먼저 내리고 새 파드 로딩 (PoC 확인: 16384 → 12288) | 로딩 동안(수십 초~수 분) **호출 불가** |
 | `resources` (cpu/memory/gpu) | 파드 재기동. quota·노드 여유가 없으면 새 파드 Pending → **모델 중단 상태 지속** | 중단 |
@@ -461,22 +457,22 @@ sequenceDiagram
 
 GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단(새 파드 Ready 후 기존 파드 종료)으로 할 수 있다. 대신 교체 동안 GPU 가 2배 필요하다.
 
-### 8.3 MaaS (`ai/maas/<모델>.yaml` → `kbl-maas`)
+### 8.3 MaaS (`ops/models/maas/<모델>.yaml` → `kbl-maas`)
 
-| AI팀 변경 | 배포된 모델에 일어나는 일 | 호출자 영향 |
+| 변경 | 배포된 모델에 일어나는 일 | 호출자 영향 |
 |---|---|---|
 | env `VLLM_ADDITIONAL_ARGS`, `resources`, `model.uri` | llmisvc 컨트롤러가 `<모델>-kserve` Deployment 갱신 → **vLLM 파드 교체** (교체 방식은 컨트롤러 기본값 — 3.5 미확인. GPU 가 남지 않으면 새 파드 Pending 가능) | 교체 동안 지연·실패 가능 |
 | `replicas` | vLLM 파드 추가·제거, EPP 가 새 파드로 분배 | 없음 |
 | `model.name` | OpenAI API 모델 이름이 바뀜 → 호출자의 `model` 값이 바뀜 (추정) | **호출자 수정 필요** — 운영팀·에이전트팀과 협의 |
 | `serving.kserve.io/stop: "true"` | vLLM 파드 삭제 (llm-d §6.4) | 호출 실패 |
 | 파일 삭제 | LLMISVC 삭제. 운영팀의 MaaSModelRef·Subscription·AuthPolicy 는 남아 `Failed` (PoC 확인) | 호출 실패 |
-| `baseRefs`·`router.gateway`·`image`·`enable-auth` | — (AI팀이 바꾸지 않음. 리뷰에서 거절) | — |
+| `baseRefs`·`router.gateway`·`image`·`enable-auth` | — (모델 변경 요청으로는 바꾸지 않음. 플랫폼 변경으로 따로 검토) | — |
 
 ### 8.4 운영팀 변경이 모델에 주는 영향 (참고)
 
 | 운영팀 변경 | 영향 |
 |---|---|
-| ServingRuntime / LLMInferenceServiceConfig **수정** | 그 런타임을 쓰는 **모든 모델 파드 재기동** (추정) → 런타임은 수정하지 말고 새 이름(`vllm-ga-<새 버전>`)으로 **추가**, 모델별로 AI팀이 옮긴다 |
+| ServingRuntime / LLMInferenceServiceConfig **수정** | 그 런타임을 쓰는 **모든 모델 파드 재기동** (추정) → 런타임은 수정하지 말고 새 이름(`vllm-ga-<새 버전>`)으로 **추가**, 모델별로 운영팀이 옮긴다 |
 | `MaaSSubscription` 한도 변경 | 재기동 없음. Kuadrant TokenRateLimitPolicy 갱신, 약 1분 내 반영 (PoC 확인: 2000 → 20000) |
 | `MaaSAuthPolicy` 그룹 변경 | 재기동 없음. Authorino 캐시(60초) 후 반영 |
 | `MaaSModelRef` 삭제 | MaaS 에서 모델 비공개 (파드는 계속 실행) |
@@ -499,7 +495,7 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 - 이미지·모델은 digest(`@sha256:`)로만
 - 네임스페이스 GPU quota 를 넘으면 Pending. 같은 모델을 Raw·MaaS 로 함께 띄우면 GPU 2배
 - GA 런타임(vLLM 0.24, RHAIIS 3.5.2)에서 기동하지 않는 모델이 있다 (PoC: kanana-1.5-2.1b — transformers 설정 검증에서 hidden_size/heads 오류). 반입 전에 런타임에서 띄워 확인한다
-- AI팀 폴더에 허용 안 된 리소스(ConfigMap, MaaSSubscription 등)를 커밋하면 그 앱 **동기화 전체가 멈춤** (`not permitted in project kbl-ai`) → 파일 삭제로 해제
+- 모델 폴더(`ops/models/`)에는 모델만 둔다. AppProject `kbl-ops` 는 모든 리소스를 허용하므로 다른 리소스를 넣어도 Argo 가 막지 않는다 → 리뷰로 지킨다
 - 폴더의 마지막 모델 파일을 지우면 자동 삭제 거부 ("auto-sync will wipe out all resources") → 운영팀 수동 Sync
 
 **운영팀 작업 시**
@@ -514,7 +510,9 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 
 | 요청 | 요청자 → 처리 | 파일 |
 |---|---|---|
-| 새 vLLM 버전 | AI → Ops | Raw: `ops/kbl-models/runtimes/` / MaaS: `ops/kbl-maas/runtimes/` 에 새 파일 → AI 가 `runtime`/`baseRefs` 변경 |
+| 모델 추가·파라미터 변경 | AI → Ops | `ops/models/raw/<모델>.yaml`, `ops/models/maas/<모델>.yaml` ([규칙](ops/models/README.md)) |
+| 가드레일 규칙 추가·변경 | AI → Ops | `ops/guardrail-rules/` + `ops/guardrail/30-nemoguardrails.yaml` ([규칙](ops/guardrail-rules/README.md)) |
+| 새 vLLM 버전 | AI → Ops | Raw: `ops/kbl-models/runtimes/` / MaaS: `ops/kbl-maas/runtimes/` 에 새 파일 → 모델의 `runtime`/`baseRefs` 변경 (둘 다 Ops 커밋) |
 | 에이전트 ns 등록 (Raw 호출 + 워크벤치) | 에이전트팀 → Ops | `ops/agent/<ns>.yaml` ([절차](ops/agent/README.md)) |
 | 모델 MaaS 공개 | AI → Ops | `ops/kbl-maas/maas/<모델>.yaml` + `ops/maas-policy/` (한 커밋) |
 | 토큰 한도 변경 / 사용 그룹 추가 | 사용자·AI → Ops | `ops/maas-policy/subscription-*.yaml`, `authpolicy-*.yaml` |
@@ -561,7 +559,7 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 
 ## 13. 다음 단계
 
-- **리포 추가 분리**: `ops/`, `ai/` 를 각 리포로 옮기고 `ops/gitops/` 의 `sourceRepos`, `repoURL`, `path` 변경
+- **리포 분리(필요 시)**: 예전처럼 모델만 다른 리포·프로젝트로 나누려면 `ops/models/` 를 옮기고 `ops/gitops/` 의 `sourceRepos`, `repoURL`, `path`, AppProject 를 바꾼다
 - **이미지 서명**: Nexus `vllm-ga` / `models-validated` 이미지에 cosign 서명 + `ClusterImagePolicy` (워크벤치 이미지도 허용 레지스트리로 제한 —
   Notebook CR 을 API 로 직접 만들면 이미지를 임의로 지정할 수 있다)
 - **`kblife.co.kr/support-status` 정리**: 공식 annotation 으로 대체 ([LABELS-ANNOTATIONS.md](LABELS-ANNOTATIONS.md))
@@ -572,10 +570,11 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 
 ## 14. 관련 문서
 
-- [ai/README.md](ai/README.md) — AI팀 작업 규칙 (Raw·MaaS), 모니터링
+- [RUNBOOK.md](RUNBOOK.md) — **GitOps 운영 런북**: 케이스별 고칠 파일, 반영 방법(자동/수동 Sync, 직접 삭제), 확인 명령
+- [ops/models/README.md](ops/models/README.md) — 모델 규칙 (Raw·MaaS), 모니터링
 - [ops/README.md](ops/README.md) — 운영팀 작업 (설치, 런타임 추가, MaaS 운영, 에이전트 ns 등록)
 - [ops/agent/README.md](ops/agent/README.md) — 에이전트 ns 등록·해지, 워크벤치 프로젝트
-- [ops/guardrail/README.md](ops/guardrail/README.md) — NeMo Guardrails 인증 구조·확인, [ai/guardrail/README.md](ai/guardrail/README.md) — 가드레일 규칙(AI팀)
+- [ops/guardrail/README.md](ops/guardrail/README.md) — NeMo Guardrails 인증 구조·확인, [ops/guardrail-rules/README.md](ops/guardrail-rules/README.md) — 가드레일 규칙
 - [ops/network-isolation/README.md](ops/network-isolation/README.md) — 네트워크 격리
 - [ops/mig/README.md](ops/mig/README.md) — MIG 구성·변경 절차
 - [examples/README.md](examples/README.md) — 에이전트 호출 예시

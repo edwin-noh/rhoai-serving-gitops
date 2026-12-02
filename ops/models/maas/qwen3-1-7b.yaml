@@ -1,6 +1,6 @@
 # Qwen/Qwen3-1.7B (Apache 2.0) — llm-d(LLMInferenceService)로 서빙하고 MaaS 로 노출한다.
-# 같은 모델을 ai/raw 의 InferenceService 로도 띄워 두 방식을 동시에 테스트한다 (GPU time-slicing 2개, 파드당 GPU 메모리 0.45, 계산은 ai/raw 같은 파일)
-# AI팀이 관리한다. 바꿀 수 있는 것: model.uri(digest), replicas, resources, VLLM_ADDITIONAL_ARGS
+# 같은 모델을 ops/models/raw 의 InferenceService 로도 띄워 두 방식을 동시에 테스트한다 (GPU time-slicing 2개, 파드당 GPU 메모리 0.45, 계산은 ops/models/raw 같은 파일)
+# Ops 가 관리한다 (AI팀은 조회·변경 요청). 바꾸는 것: model.uri(digest), replicas, resources, VLLM_ADDITIONAL_ARGS
 # 바꾸지 않는 것: baseRefs(Ops 런타임), router.gateway(MaaS gateway), image, auth annotation
 # - MaaS 게시(MaaSModelRef)와 사용 권한·한도(MaaSAuthPolicy/MaaSSubscription)는 Ops팀이 관리한다
 apiVersion: serving.kserve.io/v1alpha2
@@ -47,7 +47,7 @@ spec:
     containers:
       - name: main
         env:
-          # 기본 인자에 병합된다 (같은 인자는 이 값이 우선). 메모리 계산은 ai/raw/qwen3-1-7b.yaml
+          # 기본 인자에 병합된다 (같은 인자는 이 값이 우선). 메모리 계산은 ops/models/raw/qwen3-1-7b.yaml
           - name: VLLM_ADDITIONAL_ARGS
             value: --gpu-memory-utilization=0.45 --max-model-len=4096 --max-num-seqs=16 --enforce-eager --reasoning-parser=qwen3
           - name: HF_HUB_OFFLINE

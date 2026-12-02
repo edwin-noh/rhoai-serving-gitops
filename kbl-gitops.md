@@ -6,8 +6,9 @@ RHOAI 3.5 에서 LLM 을 **Raw(KServe RawDeployment)** 와 **MaaS(llm-d + Models
 ## 1. 컨셉
 
 - **Git 이 유일한 변경 경로**: 커밋 → Argo CD 가 반영. 클러스터에서 직접 바꾼 것은 되돌린다(selfHeal)
-- **폴더 = 책임**: `ops/` 운영팀, `ai/` AI팀 (나중에 리포로 분리 가능)
-- **이중 가드**: Argo CD AppProject 가 AI팀이 배포할 수 있는 리소스를 모델(ISVC/LLMISVC)로 제한 + 클러스터 권한은 조회(view)만
+- **저장소는 운영팀 하나**: 모든 매니페스트는 `ops/` 에 있고 운영팀만 커밋한다. AI팀은 저장소·Argo CD 모델 앱 조회만 하고 변경은 요청한다
+  (예전에는 `ai/` 폴더·AppProject `kbl-ai` 로 AI팀이 직접 커밋했다. 고객 요청으로 합쳤다)
+- **AI팀 클러스터 권한은 조회**: 지정 네임스페이스 view + `kai-workbench` 워크벤치만
 - **용도별 서빙**: Raw = 클러스터 안 에이전트, SA 토큰 / MaaS = 클러스터 안팎, API 키 + 토큰 한도
 - **digest 고정**: 이미지·모델은 `@sha256:`, 런타임 이름은 `vllm-<등급>-<버전>`
 - **등급·출처는 라벨 + Nexus repo**: `kblife.co.kr/runtime-tier: ga|fast|community`, `kblife.co.kr/model-source: validated|community`.
@@ -15,13 +16,12 @@ RHOAI 3.5 에서 LLM 을 **Raw(KServe RawDeployment)** 와 **MaaS(llm-d + Models
 
 ```mermaid
 flowchart LR
-  subgraph GIT["Git"]
-    OPS["ops/ (운영팀)"]
-    AI["ai/raw, ai/maas (AI팀)"]
+  subgraph GIT["Git (운영팀 커밋, AI팀 조회)"]
+    OPS["ops/ (플랫폼·정책)"]
+    AI["ops/models/raw, ops/models/maas"]
   end
   subgraph ARGO["Argo CD"]
-    P1["AppProject kbl-ops<br/>클러스터 전체"]
-    P2["AppProject kbl-ai<br/>모델 리소스만"]
+    P1["AppProject kbl-ops<br/>모든 앱 (AI팀은 모델 앱 조회만)"]
   end
   subgraph OCP["OpenShift / RHOAI"]
     PLAT["플랫폼 · RBAC · 정책"]
@@ -29,18 +29,18 @@ flowchart LR
     MAAS["kbl-maas (MaaS)"]
   end
   OPS --> P1 --> PLAT & RAW & MAAS
-  AI --> P2 -->|ISVC / LLMISVC| RAW & MAAS
+  AI --> P1
 ```
 
 ## 2. 폴더 구조
 
 ```
 rhoai-serving-gitops/
-├── ai/                    AI팀
-│   ├── raw/               InferenceService (Raw)            → kbl-models
-│   ├── maas/              LLMInferenceService (MaaS)        → kbl-maas
-│   └── CATALOG.md         에이전트용 모델 목록 (자동 생성)
-├── ops/                   운영팀
+├── ops/                   운영팀 (AI팀은 조회만)
+│   ├── models/raw/        InferenceService (Raw)            → kbl-models
+│   ├── models/maas/       LLMInferenceService (MaaS)        → kbl-maas
+│   ├── models/CATALOG.md  에이전트용 모델 목록 (자동 생성)
+│   ├── guardrail/, guardrail-rules/  NeMo Guardrails 서버 / 규칙 ConfigMap
 │   ├── gitops/            Argo CD AppProject, 앱 목록(app-of-apps)
 │   ├── platform/          그룹(사용자), RBAC, HardwareProfile
 │   ├── kbl-models/        Raw 네임스페이스: 격리 정책, vLLM 런타임, 호출 Role
@@ -55,7 +55,7 @@ rhoai-serving-gitops/
 
 | 폴더 | 커밋하는 사람 | 리뷰·merge | 반영 (Argo CD 앱) |
 |---|---|---|---|
-| `ai/raw/`, `ai/maas/` | AI팀 (AI admin·AI 개발자) | 운영팀 | `kbl-ai-raw`, `kbl-ai-maas` — 자동 |
+| `ops/models/raw/`, `ops/models/maas/`, `ops/guardrail-rules/` | 운영팀 (AI팀 요청) | 운영팀 | `kbl-ops-models-raw`, `kbl-ops-models-maas`, `kbl-ops-guardrail-rules` — 자동 |
 | `ops/kbl-models/`, `ops/kbl-maas/`, `ops/agent/`, `ops/maas-policy/` | 운영팀 | 운영팀 | `kbl-ops-*` — 자동 |
 | `ops/platform/` | 운영팀 | 운영팀 | `kbl-ops-platform` — **수동 Sync** |
 | `ops/gitops/appprojects.yaml` | 운영팀 | 운영팀 | Argo 가 관리하지 않음 → `oc apply` |
@@ -67,22 +67,21 @@ sequenceDiagram
   actor Ops as 운영팀
   participant Argo as Argo CD
   participant Pod as 모델 파드
-  AI->>Git: PR (모델 추가·파라미터 변경)
-  Ops->>Git: 리뷰 · merge
+  AI->>Ops: 요청 (모델 추가·파라미터 변경)
+  Ops->>Git: 커밋 · merge
   Argo->>Git: 변경 감지
   Argo->>Pod: 모델 갱신 → 파드 교체
 ```
 
-- AI팀이 운영팀에 요청하는 것: 새 vLLM 런타임, 에이전트 네임스페이스 등록, MaaS 공개·토큰 한도, GPU quota, 다른 네임스페이스 접근, 사용자 추가
-- AI팀 폴더에 모델 외 리소스를 넣으면 Argo CD 가 동기화를 거부한다
+- AI팀이 운영팀에 요청하는 것: 모델 추가·변경, 가드레일 규칙, 새 vLLM 런타임, 에이전트 네임스페이스 등록, MaaS 공개·토큰 한도, GPU quota, 다른 네임스페이스 접근, 사용자 추가
+- AI팀은 Argo CD 에서 모델·가드레일 규칙 앱의 상태와 로그를 조회한다 (Sync 불가)
 
 ## 4. 역할 (그룹)
 
 | 그룹 | 역할 | 권한 |
 |---|---|---|
 | `kbl-ai-ops` | 운영팀 | `cluster-admin`, Argo CD `kbl-ops` 전체 |
-| `kbl-ai-admins` | AI admin | developers 와 같음 + Argo CD `kbl-ai` Sync (프로젝트 생성·playground 없음) |
-| `kbl-ai-developers` | AI 개발자 | kai-agent·kbl-models·kbl-maas view + OpenShift 콘솔 모니터링, `kai-agent` 워크벤치, MaaS API 키 발급. 프로젝트 생성 불가 |
+| `kbl-ai-developers` | AI 개발자 | Git·Argo CD 모델 앱 조회, kai-agent·kai-workbench·kbl-models·kbl-maas view + OpenShift 콘솔 모니터링, `kai-workbench` 워크벤치, MaaS API 키 발급. 프로젝트 생성 불가 |
 
 ## 5. 모델 호출
 

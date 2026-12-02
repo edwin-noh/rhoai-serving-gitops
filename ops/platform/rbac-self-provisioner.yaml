@@ -1,8 +1,8 @@
-# 프로젝트 자기 생성(self-provisioner)을 ai-ops(kbl-ai-ops)로 제한한다 → AI 개발자·AI admin 은 프로젝트를 만들 수 없다
+# 프로젝트 자기 생성(self-provisioner)을 ai-ops(kbl-ai-ops)로 제한한다 → AI 개발자는 프로젝트를 만들 수 없다
 # - ai-ops 는 cluster-admin 이라 이 바인딩 없이도 만들 수 있다. 바인딩을 비워 두지 않으려고 subject 로 둔다
 # - OpenShift 기본 바인딩(같은 이름)은 system:authenticated:oauth(로그인한 모든 사용자)에게 준다.
 #   그러면 AI 개발자도 프로젝트를 만들고, 그 안에서 Deployment/Pod 를 마음대로 띄울 수 있다
-#   (쓰기 권한을 kai-agent 워크벤치로만 준 의도를 우회). 새 프로젝트는 ai-ops 가 ops/agent/ 로 등록한다
+#   (쓰기 권한을 kai-workbench 워크벤치로만 준 의도를 우회). 새 프로젝트는 ai-ops 가 ops/agent/ 로 등록한다
 # - 근거: RHOAI 3.5 Managing OpenShift AI, 10장 Next steps — self-provisioner 를 지정 그룹에만 부여
 # - autoupdate "false" 가 없으면 API 서버가 재시작할 때 기본값(system:authenticated:oauth)으로 되돌린다
 # - 이미 만들어진 프로젝트에는 영향이 없다 (만든 사람은 계속 그 프로젝트의 admin)
