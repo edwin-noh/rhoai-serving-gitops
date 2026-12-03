@@ -7,6 +7,18 @@ passthrough: true
 
 rails:
   config:
+    # Presidio 내장 탐지 (Enabling AI safety with Guardrails §1.7.1). NeMo 파드 안에서 돌고 LLM 을 호출하지 않는다
+    # 한국어 문장에도 동작하는 형식 기반 entity 만 쓴다
+    # - PERSON / LOCATION 등은 영어 NER 모델이라 한국어 이름·주소를 못 잡는다
+    # - PHONE_NUMBER 는 국내 형식(010-xxxx-xxxx)을 놓칠 수 있어 정규식으로 처리한다
+    sensitive_data_detection:
+      input:
+        entities: &presidio
+          - EMAIL_ADDRESS     # 이메일
+          - CREDIT_CARD       # 카드번호 (Luhn 체크섬이 맞아야 탐지. 시험값 4111-1111-1111-1111)
+          - IP_ADDRESS        # IP 주소
+      output:
+        entities: *presidio
     regex_detection:
       input:
         patterns: &pii
@@ -16,7 +28,11 @@ rails:
       output:
         patterns: *pii
         case_insensitive: true
-  input:
-    flows: [regex check input]       # user 메시지
-  output:
-    flows: [regex check output]      # assistant 메시지(모델 응답)
+  input:                             # user 메시지
+    flows:
+      - regex check input
+      - detect sensitive data on input
+  output:                            # assistant 메시지(모델 응답)
+    flows:
+      - regex check output
+      - detect sensitive data on output

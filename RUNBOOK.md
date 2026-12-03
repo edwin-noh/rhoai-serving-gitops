@@ -1,10 +1,9 @@
-# GitOps 운영 런북 (rhoai-serving-gitops)
+# GitOps 런북 (ai-ops)
 
-클러스터 변경을 **어느 파일을 고쳐서 → 어떻게 Git 에 넣고 → 무엇을 확인하는지** 케이스별로 정리한 운영 가이드다.
-구조·설계 배경은 [README.md](README.md), 에이전트 인증 설계는 [에이전트_모델호출_인증.md](에이전트_모델호출_인증.md).
+클러스터 변경 시 어떤 파일을 고쳐야 하는지 케이스별로 정리한 가이드
 
-- 저장소는 운영팀(`kbl-ai-ops`)만 커밋한다. AI팀은 조회·요청만 한다.
-- 클러스터 반영은 Argo CD 만 한다. Argo 가 관리하는 리소스를 `oc` 로 직접 바꾸면 selfHeal 이 되돌린다.
+- 저장소는 운영팀(`kbl-ai-ops/cluster admin`)만 커밋한다. AI팀은 조회·요청
+- 클러스터 반영은 Argo CD를 통해 반영
 - 예외(직접 `oc` 로 하는 것)는 이 문서에 **[직접]** 으로 표시했다.
 
 ---
@@ -14,11 +13,11 @@
 ### 0.1 Argo CD 앱과 동기화 방식
 | 앱 | wave | 경로 | 동기화 | prune | 비고 |
 |---|---|---|---|---|---|
-| `kbl-root` | — | `ops/gitops/apps/` | 자동, selfHeal | 끔 | 앱 목록(app-of-apps). Application 파일을 지워도 앱은 남는다 |
-| `kbl-ops-platform` | 0 | `ops/platform/` | **수동 Sync** | 끔 | 클러스터 범위(그룹·ClusterRole·HardwareProfile). SSA |
-| `kbl-ops-mig` | 0 | `ops/mig/` | **수동 Sync** | — | **비활성**(파일 전체 주석). 6장 |
+| `kbl-root` | — | `gitops/apps/` | 자동, selfHeal | 끔 | 앱 목록 (app-of-apps) |
+| `kbl-ops-platform` | 0 | `platform/` | **수동 Sync** | 끔 | 클러스터 범위(Group·ClusterRole·HardwareProfile) |
+| `kbl-ops-mig` | 0 | `mig/` | **수동 Sync** | — | MIG 설정 및 MIG profile |
 | `kbl-ops-kbl-models` | 1 | `ops/kbl-models/` (하위 폴더 포함) | 자동, selfHeal | **끔** | 네임스페이스·NP·RBAC·런타임·Route |
-| `kbl-ops-kbl-maas` | 1 | `ops/kbl-maas/` (하위 폴더 포함) | 자동, selfHeal | **끔** | 네임스페이스·NP·RBAC·런타임·MaaSModelRef |
+| `kbl-ops-kbl-maas` | 1 | `kbl-maas/` (하위 폴더 포함) | 자동, selfHeal | **끔** | 네임스페이스·NP·RBAC·런타임·MaaSModelRef |
 | `kbl-ops-agent` | 1 | `ops/agent/` | 자동, selfHeal | **끔** | 모델 호출자 등록(kai-agent·kai-workbench·kbl-eval·kbl-guardrail). SSA |
 | `kbl-ops-guardrail` | 1 | `ops/guardrail/` | 자동, selfHeal | **끔** | NeMo CR·NeMo SA·토큰 |
 | `kbl-ops-models-raw` | 2 | `ops/models/raw/` | 자동, selfHeal | **켬** | Raw ISVC. **파일 삭제 = 모델 삭제** |
