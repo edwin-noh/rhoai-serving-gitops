@@ -231,6 +231,7 @@ oc logs -n nvidia-gpu-operator -l app=nvidia-mig-manager --tail=50
 | 모델 카탈로그 | `uv run scripts/model-catalog.py` → `ops/models/CATALOG.md` | (Git 문서) | Raw 모델 변경과 같은 커밋 |
 | HardwareProfile | 4장 | | |
 | Perses 대시보드 조회 대상 ns 추가 | `ops/platform/rbac-ai-monitoring.yaml` 에 RoleBinding 추가 | `kbl-ops-platform` **수동** | |
+| 알림 규칙 (성능·파드 상태) | `ops/kbl-models/60-prometheusrule-llm-serving.yaml`, `ops/kbl-maas/60-prometheusrule-llm-serving.yaml` (두 파일을 같이) | `kbl-ops-kbl-models`·`kbl-ops-kbl-maas` 자동 | 그룹 `kbl-llm-serving`(vLLM 성능), `kbl-model-pod-health`(Deployment 가용·CrashLoop·OOM·Pending·이미지). OpenShift 기본 Pod 알림은 openshift-* 만 본다. 전달은 Alertmanager 수신처 설정 필요 |
 
 ### 7.1 이 리포 밖에서 관리하는 것
 | 항목 | 위치 |

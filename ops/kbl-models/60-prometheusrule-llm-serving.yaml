@@ -1,4 +1,6 @@
 # 모델 서빙 알림 (User Workload Monitoring 이 평가 → 플랫폼 Alertmanager, 콘솔 Observe → Alerting)
+# - 그룹 kbl-llm-serving: 성능(vLLM 메트릭) / 그룹 kbl-model-pod-health: 파드·Deployment 상태(kube-state-metrics)
+# - 메일·Slack 등 전달은 Alertmanager 수신처 설정이 있어야 한다 (기본은 콘솔 표시만)
 # - UWM 규칙은 이 네임스페이스(kbl-models) 메트릭만 본다 (namespace 라벨이 자동으로 붙는다). 같은 규칙을 kbl-maas / kbl-models 에 각각 둔다
 # - vllm:* 는 vLLM 원본 메트릭 (raw: ServiceMonitor <isvc>-metrics, llm-d: PodMonitor kserve-llm-isvc-vllm-engine-default)
 # - 임계값은 테스트 클러스터 초기값이다. 운영 SLO 가 정해지면 바꾼다
@@ -61,3 +63,72 @@ spec:
           annotations:
             summary: "KV cache 90% 초과: {{ $labels.model_name }}"
             description: "{{ $labels.namespace }}/{{ $labels.model_name }} 의 KV cache 사용률이 {{ $value | humanizePercentage }} 이다 (15분 지속). 선점(preemption)과 지연이 늘 수 있다."
+    # 모델 파드·Deployment 상태 (kube-state-metrics, 플랫폼 메트릭)
+    # - OpenShift 기본 알림(KubePodCrashLooping, KubeDeploymentReplicasMismatch 등)은 namespace=~"(openshift-.*|kube-.*|default)" 로
+    #   제한돼 있어 kbl-models 의 모델 파드는 감시하지 않는다 (테스트 클러스터 확인). 그래서 여기서 둔다
+    # - UWM 규칙(evaluation-scope 라벨 없음)은 Thanos Ruler 가 평가해 플랫폼 메트릭도 쓸 수 있다. namespace=kbl-models 는 자동으로 붙는다
+    # - 대상: Raw ISVC 예측기 Deployment <isvc>-predictor 와 그 파드 (playground·pgvector 제외). pod=~".+-predictor-.+", deployment=~".+-predictor"
+    # - 일부러 정지한 모델(replicas 0)은 spec 이 0 이라 알리지 않는다
+    # - 노드 재시작 뒤 남은 Failed 파드(Init:ContainerStatusUnknown)는 대상이 아니다: Deployment 가용 수로 보고,
+    #   파드 단위는 실제 실패 사유(CrashLoopBackOff, ImagePull 등)만 본다 (그 파드는 waiting 사유가 PodInitializing 이다)
+    - name: kbl-model-pod-health
+      rules:
+        - alert: KblModelDeploymentDown
+          # 큰 모델은 로딩(ModelCar 풀·가중치 적재)에 수 분이 걸리므로 15분
+          expr: |
+            (kube_deployment_spec_replicas{job="kube-state-metrics",deployment=~".+-predictor"} > 0)
+            and on (namespace, deployment)
+            (kube_deployment_status_replicas_available{job="kube-state-metrics",deployment=~".+-predictor"} == 0)
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "모델 Deployment 가용 파드 0: {{ $labels.deployment }}"
+            description: "{{ $labels.namespace }}/{{ $labels.deployment }} 의 가용 파드가 15분 넘게 0 이다. 모델 호출이 실패한다. 파드 상태(oc get pods)·이벤트를 확인한다."
+        - alert: KblModelDeploymentDegraded
+          expr: |
+            (kube_deployment_status_replicas_available{job="kube-state-metrics",deployment=~".+-predictor"} > 0)
+            and on (namespace, deployment)
+            (kube_deployment_status_replicas_available{job="kube-state-metrics",deployment=~".+-predictor"}
+              < on (namespace, deployment) kube_deployment_spec_replicas{job="kube-state-metrics",deployment=~".+-predictor"})
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "모델 Deployment 일부만 가용: {{ $labels.deployment }}"
+            description: "{{ $labels.namespace }}/{{ $labels.deployment }} 의 가용 파드가 원하는 수보다 적다 (15분 지속). 처리량이 줄었다."
+        - alert: KblModelPodCrashLooping
+          expr: max_over_time(kube_pod_container_status_waiting_reason{job="kube-state-metrics",reason="CrashLoopBackOff",pod=~".+-predictor-.+"}[5m]) >= 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "모델 파드 재시작 반복: {{ $labels.pod }}"
+            description: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) 가 CrashLoopBackOff 다. vLLM 로그(모델 로딩 오류·GPU 메모리 부족·인자 오류)를 확인한다."
+        - alert: KblModelPodOOMKilled
+          expr: |
+            (kube_pod_container_status_last_terminated_reason{job="kube-state-metrics",reason="OOMKilled",pod=~".+-predictor-.+"} == 1)
+            and on (namespace, pod, container)
+            (increase(kube_pod_container_status_restarts_total{job="kube-state-metrics",pod=~".+-predictor-.+"}[30m]) > 0)
+          labels:
+            severity: warning
+          annotations:
+            summary: "모델 컨테이너 메모리 초과(OOMKilled): {{ $labels.pod }}"
+            description: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) 가 최근 30분 안에 OOMKilled 로 재시작했다. resources.limits.memory 를 검토한다 (GPU 메모리 부족은 vLLM 로그에 나온다)."
+        - alert: KblModelPodPending
+          # GPU·MIG 조각 부족, quota 초과, taint/toleration 불일치 등으로 스케줄되지 않는 경우. 큰 ModelCar 를 처음 받을 때도 Pending 이 길 수 있다
+          expr: kube_pod_status_phase{job="kube-state-metrics",phase="Pending",pod=~".+-predictor-.+"} == 1
+          for: 20m
+          labels:
+            severity: warning
+          annotations:
+            summary: "모델 파드 Pending 지속: {{ $labels.pod }}"
+            description: "{{ $labels.namespace }}/{{ $labels.pod }} 가 20분 넘게 Pending 이다. oc describe pod 의 Events(Insufficient nvidia.com/..., quota, taint)를 확인한다."
+        - alert: KblModelContainerWaiting
+          expr: kube_pod_container_status_waiting_reason{job="kube-state-metrics",reason=~"ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError",pod=~".+-predictor-.+"} == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "모델 컨테이너 시작 실패({{ $labels.reason }}): {{ $labels.pod }}"
+            description: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) 가 {{ $labels.reason }} 로 10분 넘게 대기 중이다. 이미지 digest·레지스트리 접근(Nexus)·Secret/ConfigMap 참조를 확인한다."
