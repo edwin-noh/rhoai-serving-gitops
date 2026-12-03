@@ -54,8 +54,9 @@ c no  create pods/portforward -n kbl-models
 c no  create maassubscriptions.maas.opendatahub.io -n models-as-a-service
 
 h "4. 모니터링 — 콘솔 Observe(클러스터 범위), Perses(kbl-observability)"
-c yes get prometheuses --subresource=api -n openshift-monitoring
-c yes get alertmanagers --subresource=api -n openshift-monitoring
+# cluster-monitoring-view 는 플랫폼 Prometheus(이름 k8s)의 API 만 연다. 알림 목록은 Prometheus/Thanos 로 보고, Alertmanager API(silence)는 주지 않는다
+c yes get prometheuses.monitoring.coreos.com/k8s --subresource=api -n openshift-monitoring
+c no  get alertmanagers.monitoring.coreos.com/main --subresource=api -n openshift-monitoring
 c yes list prometheusrules.monitoring.coreos.com -n kbl-models
 c yes get persesdashboards.perses.dev -n kbl-observability
 c yes get persesdatasources.perses.dev -n kbl-observability
