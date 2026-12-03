@@ -93,7 +93,7 @@ oc get svc,route kbl-nemo-guardrails -n kbl-guardrail     # 443->8443, reencrypt
 | 케이스 | 고칠 파일 | 앱 / Sync | 비고·확인 |
 |---|---|---|---|
 | 사용자 추가·삭제 (테스트 클러스터) | `ops/platform/groups.yaml` | `kbl-ops-platform` **수동** | KB Life 는 AD 그룹 동기화 (이 파일 대신) |
-| 개발자 네임스페이스 조회(view) | `ops/kbl-models/40-rbac-ai.yaml`, `ops/kbl-maas/40-rbac.yaml`, `ops/agent/kai-agent.yaml`·`kai-workbench.yaml` 의 `kbl-ai-developers-view` | 각 앱 자동 | 새 네임스페이스는 그 등록 파일에 RoleBinding 추가 |
+| 개발자 네임스페이스 조회(view) | `ops/kbl-models/40-rbac-ai.yaml`, `ops/kbl-maas/40-rbac.yaml`, `ops/guardrail/40-rbac-ai.yaml`, `ops/agent/kai-agent.yaml`·`kai-workbench.yaml`·`kbl-eval.yaml` 의 `kbl-ai-developers-view` | 각 앱 자동 | 새 네임스페이스는 그 등록 파일에 RoleBinding 추가 |
 | 워크벤치 롤 내용 | `ops/platform/rbac-ai.yaml` (ClusterRole `kbl-ai-workbench`) | `kbl-ops-platform` **수동** | 워크벤치 롤은 그 ns 의 **모든 Secret** 을 읽는다 → 앱 ns 에는 주지 않는다 |
 | 워크벤치 허용 네임스페이스 | `ops/agent/kai-workbench.yaml` (RoleBinding `kbl-ai-workbench`) | `kbl-ops-agent` 자동 | |
 | 모니터링 (콘솔 Observe, Perses) | `ops/platform/rbac-ai-monitoring.yaml` | `kbl-ops-platform` **수동** | `cluster-monitoring-view`, `monitoring-rules-view`, `kbl-observability` Perses 조회. kbl-observability 가 없는 클러스터에서는 sync 실패 |

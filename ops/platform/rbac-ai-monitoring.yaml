@@ -1,6 +1,6 @@
 # AI 개발자(kbl-ai-developers): OpenShift 콘솔 모니터링 화면 (클러스터 범위)
-# - 리소스 조회는 네임스페이스 view 4곳뿐이다: kai-agent·kai-workbench(ops/agent/), kbl-models(ops/kbl-models/40-rbac-ai.yaml),
-#   kbl-maas(ops/kbl-maas/40-rbac.yaml). 메트릭·대시보드·알림은 아래 바인딩으로 모든 네임스페이스 범위로 본다
+# - 리소스 조회는 네임스페이스 view 6곳뿐이다: kai-agent·kai-workbench·kbl-eval(ops/agent/), kbl-models(ops/kbl-models/40-rbac-ai.yaml),
+#   kbl-maas(ops/kbl-maas/40-rbac.yaml), kbl-guardrail(ops/guardrail/40-rbac-ai.yaml). 메트릭·대시보드·알림은 아래 바인딩으로 모든 네임스페이스 범위로 본다
 # - Perses 대시보드: kbl-observability 의 대시보드·데이터소스 조회 (파일 끝)
 # - 쓰기 권한은 kai-workbench 의 워크벤치(ClusterRole kbl-ai-workbench)뿐이다
 # - RHOAI 대시보드의 관리자 전용 탭(LLM Traffic/Performance/Utilization, Usage, Cluster)은 RBAC 로 열리지 않는다

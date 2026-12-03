@@ -95,9 +95,9 @@ AppProject(`ops/gitops/appprojects.yaml`)는 Argo 가 관리하지 않으므로 
 | 그룹 | 역할 | 쿠버네티스 권한 | 그 밖의 권한 |
 |---|---|---|---|
 | `kbl-ai-ops` | 운영팀 (클러스터 어드민) | `cluster-admin` (`ops/platform/rbac-ops.yaml`). 변경은 Git → Argo CD | 저장소 커밋, Argo CD `kbl-ops` 전체, 대시보드 `adminGroups` |
-| `kbl-ai-developers` | AI 개발자 (에이전트 개발자) | **`kai-agent`·`kai-workbench`·`kbl-models`·`kbl-maas` `view`** + OpenShift 콘솔 모니터링(`cluster-monitoring-view`, `monitoring-rules-view`, `ops/platform/rbac-ai-monitoring.yaml`), **`kai-workbench` 에서 워크벤치**(ClusterRole `kbl-ai-workbench`), HardwareProfile 조회. **프로젝트 생성 불가** | Git 저장소 조회(Git 서버 권한), Argo CD 모델·가드레일 규칙 앱 조회, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
+| `kbl-ai-developers` | AI 개발자 (에이전트 개발자) | **`kai-agent`·`kai-workbench`·`kbl-models`·`kbl-maas`·`kbl-eval`·`kbl-guardrail` `view`** + OpenShift 콘솔 모니터링(`cluster-monitoring-view`, `monitoring-rules-view`, `ops/platform/rbac-ai-monitoring.yaml`), **`kai-workbench` 에서 워크벤치**(ClusterRole `kbl-ai-workbench`), HardwareProfile 조회. **프로젝트 생성 불가** | Git 저장소 조회(Git 서버 권한), Argo CD 모델·가드레일 규칙 앱 조회, 대시보드 `allowedGroups`, MaaS 구독(API 키 발급) |
 
-- 조회는 `kai-agent`·`kai-workbench`·`kbl-models`·`kbl-maas` 의 `view`(RoleBinding `kbl-ai-developers-view`)뿐이다. 다른 네임스페이스(kbl-eval 포함)는 볼 수 없다. 메트릭은 콘솔 Observe 에서 모든 네임스페이스 범위로 본다
+- 조회는 `kai-agent`·`kai-workbench`·`kbl-models`·`kbl-maas`·`kbl-eval`·`kbl-guardrail` 의 `view`(RoleBinding `kbl-ai-developers-view`)뿐이다. kbl-guardrail 에서는 규칙 ConfigMap 을 볼 수 있지만 수정은 Git(운영팀)으로만 한다. 검증: [개발자권한_검증.md](개발자권한_검증.md). 메트릭은 콘솔 Observe 에서 모든 네임스페이스 범위로 본다
 - `kbl-models` 의 `view` 에 InferenceService 조회가 들어 있으면 개인 OpenShift 토큰도 Raw 모델 인가(ISVC get)를 통과한다. 출발지는 NetworkPolicy 로 제한되고, 에이전트 앱 호출 신원은 `ocp-app-sa` 다
 - 모니터링: OpenShift 콘솔 Observe(Metrics, Dashboards, Alerts)를 모든 네임스페이스 범위로 본다. OpenShift 콘솔의 Perses 대시보드는 `kbl-observability` 것만 본다(`persesdashboard-viewer-role`·`persesdatasource-viewer-role`). RHOAI 대시보드의 관리자 전용 탭(LLM Traffic/Performance/Utilization, Usage, Cluster)은 RBAC 로 열리지 않는다 (Auth `adminGroups` 대상)
 - 프로젝트 생성: OpenShift 기본 `self-provisioners`(로그인한 모든 사용자)를 덮어써 `kbl-ai-ops` 만 허용 (`ops/platform/rbac-self-provisioner.yaml`, autoupdate false)
@@ -571,6 +571,7 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 ## 14. 관련 문서
 
 - [RUNBOOK.md](RUNBOOK.md) — **GitOps 운영 런북**: 케이스별 고칠 파일, 반영 방법(자동/수동 Sync, 직접 삭제), 확인 명령
+- [개발자권한_검증.md](개발자권한_검증.md) — AI 개발자 권한 정리, 화면별 범위, 검증 스크립트(`scripts/check-developer-access.sh`)
 - [ops/models/README.md](ops/models/README.md) — 모델 규칙 (Raw·MaaS), 모니터링
 - [ops/README.md](ops/README.md) — 운영팀 작업 (설치, 런타임 추가, MaaS 운영, 에이전트 ns 등록)
 - [ops/agent/README.md](ops/agent/README.md) — 에이전트 ns 등록·해지, 워크벤치 프로젝트

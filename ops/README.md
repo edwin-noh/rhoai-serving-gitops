@@ -36,6 +36,7 @@ guardrail/                         NeMo Guardrails (Argo CD: kbl-ops-guardrail) 
   00-namespace.yaml                kbl-guardrail (model-consumer 라벨: NeMo → kbl-models 8443)
   10-serviceaccount.yaml           nemo-guardrails-sa + 토큰 Secret (NeMo → 모델)
   30-nemoguardrails.yaml           NemoGuardrails CR (enable-auth, 모델별 config pii-<모델>, env MAIN_MODEL_API_KEY)
+  40-rbac-ai.yaml                  AI 개발자 view (규칙 ConfigMap·NeMo 파드 조회, 수정 불가)
 gitops/
   appprojects.yaml                 AppProject kbl-ops, kbl-ai (직접 oc apply)
   root-application.yaml            app-of-apps 루트 kbl-root (직접 oc apply)

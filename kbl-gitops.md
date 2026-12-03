@@ -81,7 +81,7 @@ sequenceDiagram
 | 그룹 | 역할 | 권한 |
 |---|---|---|
 | `kbl-ai-ops` | 운영팀 | `cluster-admin`, Argo CD `kbl-ops` 전체 |
-| `kbl-ai-developers` | AI 개발자 | Git·Argo CD 모델 앱 조회, kai-agent·kai-workbench·kbl-models·kbl-maas view + OpenShift 콘솔 모니터링, `kai-workbench` 워크벤치, MaaS API 키 발급. 프로젝트 생성 불가 |
+| `kbl-ai-developers` | AI 개발자 | Git·Argo CD 모델 앱 조회, kai-agent·kai-workbench·kbl-models·kbl-maas·kbl-eval·kbl-guardrail view + OpenShift 콘솔 모니터링, `kai-workbench` 워크벤치, MaaS API 키 발급. 프로젝트 생성 불가 |
 
 ## 5. 모델 호출
 
