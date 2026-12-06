@@ -61,5 +61,7 @@ c yes list prometheusrules.monitoring.coreos.com -n kbl-models
 c yes get persesdashboards.perses.dev -n kbl-observability
 c yes get persesdatasources.perses.dev -n kbl-observability
 c no  get configmaps -n kbl-observability
+c yes get services/grafana-service -n grafana        # Grafana 로그인 (oauth-proxy SAR)
+c no  get configmaps -n grafana
 
 echo; [ $fail -eq 0 ] && echo "모두 OK" || echo "XX $fail 건 — 개발자권한_검증.md 6절에서 원인 확인"

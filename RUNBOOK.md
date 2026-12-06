@@ -175,6 +175,8 @@ oc logs -n kbl-models deploy/<모델>-predictor -c kserve-container --tail=20
 | 사용자 접근 회수 | 그룹에서 제거 + 그 사용자 키 폐기(대시보드 Gen AI studio → API keys) | | 키는 발급 시점 그룹을 기억한다 |
 | vLLM 런타임 | `ops/kbl-maas/runtimes/vllm-<등급>-<버전>.yaml` 신설 → 모델 `baseRefs` 변경 | `kbl-ops-kbl-maas` → `kbl-ops-models-maas` | 기존 런타임 수정 금지 |
 | 키 만료 상한·테넌트 설정 | (이 리포 아님) `MaasTenantConfig` — openshift-cluster-gitops | | 이 리포의 `ops/maas-policy/maastenantconfig.yaml` 은 비활성 사본 |
+| MaaS 외부 접근 차단 | (이 리포 아님) Route `maas-gateway-route` annotation `haproxy.router.openshift.io/ip_whitelist` — openshift-cluster-gitops | | Route 삭제는 대시보드 키 관리가 깨져 안 된다. 절차·검증: [maas 외부접근 차단.md](maas%20외부접근%20차단.md) |
+| MaaS 503 (`wasm_fail_stream`) | — | **[직접]** gateway 파드 재시작 | 노드 재시작 후 gateway 가 wasm 모듈을 못 받은 경우. [maas 외부접근 차단.md](maas%20외부접근%20차단.md) 7절 |
 
 확인:
 ```bash
@@ -231,6 +233,7 @@ oc logs -n nvidia-gpu-operator -l app=nvidia-mig-manager --tail=50
 | 모델 카탈로그 | `uv run scripts/model-catalog.py` → `ops/models/CATALOG.md` | (Git 문서) | Raw 모델 변경과 같은 커밋 |
 | HardwareProfile | 4장 | | |
 | Perses 대시보드 조회 대상 ns 추가 | `ops/platform/rbac-ai-monitoring.yaml` 에 RoleBinding 추가 | `kbl-ops-platform` **수동** | |
+| Grafana 접근 그룹 | `ops/platform/rbac-ai-monitoring.yaml` RoleBinding `kbl-ai-grafana-access` (ns `grafana`) | `kbl-ops-platform` **수동** | 로그인 조건은 Grafana CR 의 oauth-proxy `-openshift-sar` (observability `grafana-install/03-grafana.yaml`, `oc apply`) |
 | 알림 규칙 (성능·파드 상태) | `ops/kbl-models/60-prometheusrule-llm-serving.yaml`, `ops/kbl-maas/60-prometheusrule-llm-serving.yaml` (두 파일을 같이) | `kbl-ops-kbl-models`·`kbl-ops-kbl-maas` 자동 | 그룹 `kbl-llm-serving`(vLLM 성능), `kbl-model-pod-health`(Deployment 가용·CrashLoop·OOM·Pending·이미지). OpenShift 기본 Pod 알림은 openshift-* 만 본다. 전달은 Alertmanager 수신처 설정 필요 |
 
 ### 7.1 이 리포 밖에서 관리하는 것

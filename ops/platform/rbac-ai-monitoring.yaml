@@ -67,3 +67,34 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: kbl-ai-developers
+---
+# Grafana 로그인 (네임스페이스 grafana, observability 프로젝트의 grafana-install)
+# - Grafana 앞단 oauth-proxy 가 로그인 사용자에게 "grafana 네임스페이스의 Service grafana-service 를 get 할 수 있나"를 묻는다 (-openshift-sar)
+#   예전 조건(클러스터 범위 namespaces get)은 cluster-monitoring-view 에 우연히 들어 있어 통과했으므로, 접근을 이 Role 하나로 주고 회수하도록 바꿨다
+# - Service 하나의 get 뿐이다. grafana 네임스페이스의 다른 리소스(ConfigMap·Secret·Grafana CR)는 볼 수 없다
+# - Grafana 안 권한은 Grafana CR 의 auto_assign_org_role(Viewer)로 정한다
+# - 네임스페이스 grafana 는 이 리포가 만들지 않는다. 없는 클러스터에서는 이 두 리소스의 동기화가 실패한다
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kbl-grafana-access
+  namespace: grafana
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames: ["grafana-service"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kbl-ai-grafana-access
+  namespace: grafana
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kbl-grafana-access
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: kbl-ai-developers
