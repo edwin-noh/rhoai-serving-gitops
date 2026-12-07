@@ -10,8 +10,6 @@ metadata:
   name: qwen3-1-7b
   namespace: kbl-models
   annotations:
-    # [테스트 2026-12-07] GPU 를 qwen3-4b-instruct probe 시험에 쓴다. 끝나면 지운다
-    serving.kserve.io/stop: "true"
     openshift.io/display-name: Qwen3-1.7B
     # 모델 카탈로그(CATALOG.md)에 표시된다
     openshift.io/description: "소형 범용 모델 (text-to-text, 한국어 가능). MaaS/RawDeployment 동시 테스트용"
