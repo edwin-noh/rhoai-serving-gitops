@@ -11,8 +11,8 @@ metadata:
   name: qwen3-4b-instruct
   namespace: kbl-models
   annotations:
-    # GPU(time-slicing 2개)를 qwen3-1-7b 의 raw/maas 가 쓰므로 정지. ISVC 는 남기고 파드만 내린다
-    serving.kserve.io/stop: "true"
+    # [테스트 2026-12-07] probe 전체 덮어쓰기 + 실제 기동 확인. MaaS qwen3-1-7b 를 replicas 0 으로 내려 GPU 확보. 끝나면 되돌린다
+    # serving.kserve.io/stop: "true"
     openshift.io/display-name: Qwen3-4B-Instruct-2507
     # 모델 카탈로그(CATALOG.md)에 표시된다
     openshift.io/description: "범용 소형 지시 모델. 에이전트 tool calling, RAG 응답 생성"
@@ -44,6 +44,22 @@ spec:
       modelFormat:
         name: vLLM
       runtime: vllm-ga-3-5-2
+      # [테스트] 프로브 전체를 런타임(startup 10s/60, readiness 5s/3, liveness 10s/5s/10)과 다른 값으로 적는다
+      startupProbe:
+        httpGet: {path: /health, port: 8080}
+        periodSeconds: 15
+        timeoutSeconds: 3
+        failureThreshold: 80
+      readinessProbe:
+        httpGet: {path: /health, port: 8080}
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 2
+      livenessProbe:
+        httpGet: {path: /health, port: 8080}
+        periodSeconds: 20
+        timeoutSeconds: 10
+        failureThreshold: 6
       storageUri: oci://quay.io/gunoh/modelcar-qwen3-4b-instruct-2507@sha256:d3b891574f418552f5020b0d424e24180588cd23b5b2f720121cbd76684c5927
       args:
         # 모델 기본 컨텍스트 길이가 크면 KV 캐시가 GPU 메모리에 들어가지 않아 기동에 실패한다

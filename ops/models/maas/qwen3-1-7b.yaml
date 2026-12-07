@@ -24,7 +24,7 @@ spec:
     uri: oci://quay.io/gunoh/modelcar-qwen3-1.7b@sha256:eb3010d967587f023944a55dacfa5b549d16fc66bda5c6ea195e7fad39d09dce
     # OpenAI API 의 model 이름
     name: qwen3-1-7b
-  replicas: 1
+  replicas: 0     # [테스트 2026-12-07] GPU 를 qwen3-4b-instruct probe 시험에 쓴다. 끝나면 1 로 되돌린다
   # 분산 트레이싱 (llm-d 문서 17.12): EPP(scheduler)·vLLM 이 OTLP gRPC 로 span 을 보낸다
   # - 받는 곳은 RHOAI 관측성 스택의 OTel collector(DSCI spec.monitoring.traces) → TempoMonolithic(redhat-ods-monitoring)
   #   조회: 콘솔 Observe → Traces (tempo: redhat-ods-monitoring/data-science-tempomonolithic, tenant redhat-ods-monitoring)
