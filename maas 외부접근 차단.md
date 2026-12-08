@@ -114,6 +114,7 @@ curl -sk --connect-to $H:443:$GW:443 https://$H/v1/models -H "Authorization: Bea
 ```
 - 시험 결과: `/v1/models` 200, 채팅(비스트리밍) 200, 토큰 한도 초과 429, 잘못된 키 403 — 인증·한도·라우팅 모두 동작
 - 호출하는 파드의 네임스페이스에 egress NetworkPolicy 가 있으면 `openshift-ingress` 로 나가는 443 을 연다. `kbl-maas` 처럼 egress 가 막힌 네임스페이스에서는 연결되지 않는다.
+- 에이전트 설정(hostAliases)·워크벤치 Python 시험: [maas 내부 직접호출.md](maas%20내부%20직접호출.md)
 
 ## 7. 함께 확인한 장애: MaaS gateway 503 (`wasm_fail_stream`)
 같은 날 테스트 클러스터 MaaS 가 외부·내부 모두 503 이었다.

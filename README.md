@@ -573,6 +573,7 @@ GPU 가 넉넉하면 `deploymentStrategy` 를 RollingUpdate 로 바꿔 무중단
 - [RUNBOOK.md](RUNBOOK.md) — **GitOps 운영 런북**: 케이스별 고칠 파일, 반영 방법(자동/수동 Sync, 직접 삭제), 확인 명령
 - [개발자권한_검증.md](개발자권한_검증.md) — AI 개발자 권한 정리, 화면별 범위, 검증 스크립트(`scripts/check-developer-access.sh`)
 - [maas 외부접근 차단.md](maas%20외부접근%20차단.md) — MaaS 외부 접근 차단(Route `ip_whitelist`), 대시보드 의존성, gateway 503(`wasm_fail_stream`) 조치
+- [maas 내부 직접호출.md](maas%20내부%20직접호출.md) — 클러스터 안에서 gateway Service 로 MaaS 호출(hostAliases), 워크벤치 시험 스크립트
 - [ops/models/README.md](ops/models/README.md) — 모델 규칙 (Raw·MaaS), 모니터링
 - [ops/README.md](ops/README.md) — 운영팀 작업 (설치, 런타임 추가, MaaS 운영, 에이전트 ns 등록)
 - [ops/agent/README.md](ops/agent/README.md) — 에이전트 ns 등록·해지, 워크벤치 프로젝트

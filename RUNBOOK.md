@@ -76,7 +76,7 @@ prune 끔 앱에서 "추가"를 되돌린 경우 추가됐던 리소스는 0.3 �
 | 워크벤치에서 모델·NeMo 호출 | `ops/agent/kai-workbench.yaml` (그룹 `system:serviceaccounts:kai-workbench`) | `kbl-ops-agent` 자동 | 노트북 SA 의 마운트 토큰 |
 | NeMo 인증 (CR) | `ops/guardrail/30-nemoguardrails.yaml` annotation `security.opendatahub.io/enable-auth: 'true'` | `kbl-ops-guardrail` 자동 | **인증 없이 만든 CR 에 나중에 켜면** Service(80→8000)·Route(edge)가 남아 우회된다 → **[직접]** `oc delete svc,route kbl-nemo-guardrails -n kbl-guardrail` (operator 가 443→8443·reencrypt 로 재생성, 테스트 클러스터 확인) |
 | NeMo → 모델 토큰 교체 | — | — | **[직접]** `oc delete secret nemo-guardrails-sa-token -n kbl-guardrail` → Argo 재생성 → `oc rollout restart deploy/kbl-nemo-guardrails -n kbl-guardrail` |
-| 외부(클러스터 밖) Raw 호출 토큰 | 외부 전용 SA + 모델 단위 Role(`resourceNames`) + RoleBinding 을 `ops/agent/` 에 | `kbl-ops-agent` 자동 | 토큰 발급 **[직접]** `oc create token <SA> -n <ns> --duration=<기간>` → 안전한 경로로 전달 |
+| 외부(클러스터 밖) Raw 호출 토큰 | `ops/kbl-models/routes/<모델>.yaml` 에 Route 와 함께: SA `ext-<클라이언트>` + 모델 단위 Role `model-caller-<모델>`(`resourceNames`) + RoleBinding (+ 장기 토큰이면 Secret `ext-<클라이언트>-token`, `kubernetes.io/service-account-token`). 예: `routes/qwen3-1-7b.yaml` 의 `ext-sample` | `kbl-ops-kbl-models` 자동, prune 끔 | 장기: **[직접]** `oc get secret ext-<클라이언트>-token -n kbl-models -o jsonpath='{.data.token}' \| base64 -d` → 안전한 경로로 전달. 교체 = Secret 삭제(Argo 재발급, 옛 토큰 즉시 무효). 기한: `oc create token ext-<클라이언트> -n kbl-models --duration=<기간>`. 회수: 파일에서 삭제 + `oc delete` |
 | MaaS API 키 | (Git 아님) 사용자가 Gen AI studio → API keys 에서 발급 | — | 발급 가능 = MaaSSubscription owner 그룹 멤버. 만료 상한 `MaasTenantConfig spec.apiKeys.maxExpirationDays` 는 openshift-cluster-gitops 리포 |
 
 확인:

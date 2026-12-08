@@ -27,3 +27,4 @@ maas = OpenAI(base_url="https://maas.<apps 도메인>/v1", api_key="sk-oai-...")
 maas.chat.completions.create(model="publishers/kbl-maas/models/qwen3-4b-instruct",
                              messages=[{"role": "user", "content": "안녕"}])
 ```
+- `maas_gateway_direct_test.py`: 워크벤치에서 MaaS gateway Service 직접 호출 시험 (Host·SNI 는 maas.apps 유지). 설명: [../maas 내부 직접호출.md](../maas%20내부%20직접호출.md)

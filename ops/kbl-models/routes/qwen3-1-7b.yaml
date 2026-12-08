@@ -3,7 +3,10 @@
 #   (외부 공개 여부를 ISVC 라벨이 아니라 Route 파일 단위로 리뷰·관리한다)
 # - 연결 대상은 8443(kube-rbac-proxy)뿐이다. 8080(vLLM 직결)에 연결하면 토큰 검증을 건너뛰므로 절대 쓰지 않는다
 #   → 외부에서도 Bearer 토큰(model-caller 권한이 있는 SA 토큰)이 있어야 응답한다
-#   클러스터 밖에는 projected 토큰이 없으므로, 외부 클라이언트용 별도 SA 를 만들고 oc create token <SA> --duration=<기간> 으로 발급해 준다
+#   클러스터 밖에는 projected 토큰이 없으므로 외부 클라이언트마다 별도 SA 를 둔다 (파일 끝). 토큰은 둘 중 하나:
+#   · 장기 토큰(만료 없음): SA 토큰 Secret — 이 파일의 ext-sample-token. 지우면 Argo 가 재발급, 옛 토큰 즉시 무효
+#   · 기한 있는 토큰: oc create token <SA> -n kbl-models --duration=<기간> (Secret 불필요, 기한 후 자동 만료)
+#   권한은 공용 model-caller(모든 모델) 대신 이 모델만 허용하는 Role(resourceNames)로 준다 → 토큰이 새도 이 모델만 호출 가능
 # - reencrypt: router 가 *.apps 인증서로 TLS 를 끝내고, 프록시(service CA 서명 인증서)로 다시 TLS 연결한다.
 #   destinationCACertificate 를 비우면 router 가 service CA 를 신뢰한다
 # - router 가 8443 에 닿으려면 ../36-netpol-ingress.yaml 의 router 허용이 필요하다
@@ -35,3 +38,50 @@ spec:
     termination: reencrypt
     insecureEdgeTerminationPolicy: Redirect
   wildcardPolicy: None
+---
+# 외부 클라이언트 호출 신원 (클라이언트마다 SA·Secret·RoleBinding 한 벌. 이름 ext-<클라이언트>)
+# - automountServiceAccountToken: false — 파드에서 쓰는 SA 가 아니다
+# - 토큰 전달(관리자): oc get secret ext-sample-token -n kbl-models -o jsonpath='{.data.token}' | base64 -d > <안전한 경로>
+# - 교체: oc delete secret ext-sample-token -n kbl-models → Argo 가 다시 만든다(새 토큰). 회수: 아래 3개 삭제 + kbl-ops-kbl-models 는 prune 끔 → [직접] oc delete
+# - 개발자(kbl-ai-developers)는 kbl-models 에 view 만 있어 이 Secret 을 읽지 못한다
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ext-sample
+  namespace: kbl-models
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ext-sample-token
+  namespace: kbl-models
+  annotations:
+    kubernetes.io/service-account.name: ext-sample
+type: kubernetes.io/service-account-token
+---
+# 이 모델만 호출 (kube-rbac-proxy 가 inferenceservices/<모델> get 으로 SubjectAccessReview)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: model-caller-qwen3-1-7b
+  namespace: kbl-models
+rules:
+  - apiGroups: ["serving.kserve.io"]
+    resources: ["inferenceservices"]
+    resourceNames: ["qwen3-1-7b"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ext-sample-qwen3-1-7b
+  namespace: kbl-models
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: model-caller-qwen3-1-7b
+subjects:
+  - kind: ServiceAccount
+    name: ext-sample
+    namespace: kbl-models
